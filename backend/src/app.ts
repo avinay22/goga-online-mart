@@ -1,0 +1,181 @@
+import cors from '@fastify/cors';
+import Fastify, { type FastifyInstance } from 'fastify';
+import type { Pool } from 'pg';
+import { ZodError } from 'zod';
+import { HttpError, UsePasswordLoginError } from './errors.js';
+import { createRequireApprovedDriver } from './middleware/auth.js';
+import { RateLimiter } from './middleware/rate-limit.js';
+import { registerAuthRoutes } from './routes/auth.js';
+import { registerDriverRoutes } from './routes/driver.js';
+import { registerHealthRoutes } from './routes/health.js';
+import { registerQuoteRoutes } from './routes/quotes.js';
+import type { DistanceProvider } from './pricing/distance.js';
+import { DriverAuthService } from './services/driver-auth.js';
+import { ConsoleMockEmailSender, type EmailSender } from './services/email.js';
+import { OtpService } from './services/otp.js';
+import { SettingsService } from './services/settings.js';
+import { ConsoleMockSmsSender, type SmsSender } from './services/sms.js';
+
+export interface BuildAppOptions {
+  pool: Pool;
+  corsOrigin: string;
+  otpPepper: string;
+  authTokenPepper: string;
+  trustProxy?: boolean;
+  appBaseUrl?: string;
+  logLevel?: string;
+  smsSender?: SmsSender;
+  emailSender?: EmailSender;
+  distanceProvider?: DistanceProvider;
+  nowFn?: () => number;
+  registerExtraRoutes?: (
+    app: FastifyInstance,
+    deps: {
+      pool: Pool;
+      settings: SettingsService;
+      authTokenPepper: string;
+      nowFn: () => number;
+      createRequireApprovedDriver: () => ReturnType<typeof createRequireApprovedDriver>;
+    },
+  ) => void;
+}
+
+/**
+ * Build the Fastify application.
+ * Error handling is registered BEFORE CORS so error responses retain CORS headers.
+ */
+export async function buildApp(options: BuildAppOptions): Promise<FastifyInstance> {
+  const nowFn = options.nowFn ?? (() => Date.now());
+  const app = Fastify({
+    trustProxy: options.trustProxy ?? false,
+    logger: {
+      level: options.logLevel ?? 'info',
+      redact: {
+        paths: [
+          'req.headers.authorization',
+          'req.headers.cookie',
+          'req.body.email',
+          'req.body.newPassword',
+          'req.body.phone',
+          'req.body.token',
+          'req.body.code',
+          'req.body.password',
+          'req.body.pin',
+        ],
+        censor: '[REDACTED]',
+      },
+    },
+  });
+
+  // 1. Register error handler BEFORE CORS so 401/403/429/500 responses preserve CORS headers.
+  app.setErrorHandler((err, request, reply) => {
+    if (err instanceof ZodError) {
+      return reply.code(400).send({
+        error: 'Validation error',
+        issues: err.issues.map((issue) => ({
+          path: issue.path.join('.'),
+          message: issue.message,
+        })),
+      });
+    }
+
+    if (err instanceof UsePasswordLoginError) {
+      return reply.code(401).send({ error: err.publicMessage });
+    }
+
+    if (err instanceof HttpError) {
+      if (err.headers) {
+        for (const [k, v] of Object.entries(err.headers)) {
+          reply.header(k, v);
+        }
+      }
+      if (err.statusCode === 401) {
+        request.log.warn({ reason: err.message }, 'Unauthorized request');
+        return reply.code(401).send({ error: 'Unauthorized' });
+      }
+      return reply.code(err.statusCode).send({ error: err.publicMessage });
+    }
+
+    request.log.error({ err }, 'Unhandled server error');
+    return reply.code(500).send({ error: 'Internal server error' });
+  });
+
+  // 2. Register CORS.
+  const origins = options.corsOrigin
+    .split(',')
+    .map((s) => s.trim())
+    .filter((s) => s.length > 0);
+  await app.register(cors, {
+    origin: origins.length === 1 ? origins[0] : origins,
+    credentials: true,
+  });
+
+  // 3. Services & per-user rate limiter.
+  const settings = new SettingsService(options.pool, nowFn);
+  const smsSender = options.smsSender ?? new ConsoleMockSmsSender(true);
+  const emailSender = options.emailSender ?? new ConsoleMockEmailSender();
+  const driverAuthService = new DriverAuthService(
+    options.pool,
+    settings,
+    emailSender,
+    options.authTokenPepper,
+    options.appBaseUrl ?? '',
+    nowFn,
+  );
+  const otpService = new OtpService(
+    options.pool,
+    settings,
+    smsSender,
+    options.otpPepper,
+    options.authTokenPepper,
+    nowFn,
+  );
+  const rateLimiter = new RateLimiter(
+    options.pool,
+    settings,
+    options.authTokenPepper,
+    nowFn,
+  );
+
+  app.addHook('onRequest', async (request, reply) => {
+    if (request.method === 'OPTIONS' || request.url === '/health') {
+      return;
+    }
+    await rateLimiter.check(request, reply);
+  });
+
+  // 4. Routes.
+  registerHealthRoutes(app, options.pool);
+  registerAuthRoutes(app, {
+    pool: options.pool,
+    otpService,
+    authTokenPepper: options.authTokenPepper,
+    nowFn,
+  });
+  registerDriverRoutes(app, {
+    pool: options.pool,
+    authTokenPepper: options.authTokenPepper,
+    service: driverAuthService,
+    nowFn,
+  });
+  registerQuoteRoutes(app, {
+    pool: options.pool,
+    settings,
+    authTokenPepper: options.authTokenPepper,
+    distanceProvider: options.distanceProvider,
+    nowFn,
+  });
+
+  if (options.registerExtraRoutes) {
+    options.registerExtraRoutes(app, {
+      pool: options.pool,
+      settings,
+      authTokenPepper: options.authTokenPepper,
+      nowFn,
+      createRequireApprovedDriver: () =>
+        createRequireApprovedDriver(options.pool, options.authTokenPepper, nowFn),
+    });
+  }
+
+  return app;
+}

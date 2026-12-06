@@ -16,7 +16,7 @@ import {
   MOCK_SHOPS,
   MOCK_DELIVERY_PRICING,
 } from "./mock-data";
-import { generateOrderNumber, generateOTP } from "./utils";
+import { generateOrderNumber, generateOTP, isHotFood } from "./utils";
 
 interface MarketplaceContextType {
   // User & Role Switching
@@ -29,7 +29,7 @@ interface MarketplaceContextType {
 
   // Cart
   cart: CartItem[];
-  cartShopId: string | null;
+  cartShopIds: string[];
   addToCart: (product: Product, quantity?: number, variant?: ProductVariant) => { success: boolean; error?: string };
   removeFromCart: (cartItemId: string) => void;
   updateCartQuantity: (cartItemId: string, delta: number) => void;
@@ -102,9 +102,9 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
   ]);
   const [selectedAddress, setSelectedAddress] = useState<UserAddress>(DEFAULT_ADDRESS);
 
-  // Cart & Single-Shop Locking
+  // Cart
   const [cart, setCart] = useState<CartItem[]>([]);
-  const [cartShopId, setCartShopId] = useState<string | null>(null);
+  const cartShopIds = Array.from(new Set(cart.map((item) => item.product.shop_id)));
 
   // Driver Fleet
   const [isDriverOnline, setIsDriverOnline] = useState<boolean>(true);
@@ -198,16 +198,25 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     setSelectedAddress(newAddr);
   };
 
-  // Cart operations with single-shop locking
+  // Cart operations
+  const getShopName = (shopId: string, fallback?: string) =>
+    fallback || MOCK_SHOPS.find((shop) => shop.id === shopId)?.shop_name || "Local Merchant";
+
   const addToCart = (product: Product, quantity = 1, variant?: ProductVariant) => {
-    if (cartShopId && cartShopId !== product.shop_id && cart.length > 0) {
+    const hotFoodItem = cart.find((item) => isHotFood(item.product));
+    if (hotFoodItem && hotFoodItem.product.shop_id !== product.shop_id) {
       return {
         success: false,
-        error: `Your cart contains items from another shop (${cart[0].product.shop_name || "another merchant"}). To ensure fast Tum-Tum delivery, each order is fulfilled by a single local shop. Please finish or clear your existing cart first.`,
+        error: `Hot food orders must come from one shop only. Your hot food is from ${getShopName(hotFoodItem.product.shop_id, hotFoodItem.product.shop_name)}; add items from that shop or clear your cart first.`,
       };
     }
 
-    setCartShopId(product.shop_id);
+    if (isHotFood(product) && cart.some((item) => item.product.shop_id !== product.shop_id)) {
+      return {
+        success: false,
+        error: `Hot food orders must come from one shop only. ${getShopName(product.shop_id, product.shop_name)} is the hot-food shop; remove items from other shops before adding it.`,
+      };
+    }
 
     setCart((prev) => {
       const existingIndex = prev.findIndex(
@@ -235,13 +244,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
   };
 
   const removeFromCart = (cartItemId: string) => {
-    setCart((prev) => {
-      const filtered = prev.filter((item) => item.id !== cartItemId);
-      if (filtered.length === 0) {
-        setCartShopId(null);
-      }
-      return filtered;
-    });
+    setCart((prev) => prev.filter((item) => item.id !== cartItemId));
   };
 
   const updateCartQuantity = (cartItemId: string, delta: number) => {
@@ -256,16 +259,12 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
         })
         .filter(Boolean) as CartItem[];
 
-      if (updated.length === 0) {
-        setCartShopId(null);
-      }
       return updated;
     });
   };
 
   const clearCart = () => {
     setCart([]);
-    setCartShopId(null);
   };
 
   // Pricing calculations
@@ -280,61 +279,67 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
 
   // Order Placement (with stock check & double-entry commission calculation)
   const createOrder = async (instructions?: string) => {
-    if (cart.length === 0 || !cartShopId) {
+    if (cart.length === 0 || cartShopIds.length === 0) {
       return { success: false, error: "Cart is empty" };
     }
 
-    const shop = MOCK_SHOPS.find((s) => s.id === cartShopId);
-    const shopName = shop?.shop_name || "Gogamukh Merchant";
-    const shopAddress = shop ? `${shop.address_line}, ${shop.area}` : "Gogamukh Town";
-
-    // Dynamic commission calculation (e.g. 2.0%)
     const commissionPct = 2.0;
-    const commissionAmt = (cartSubtotal * commissionPct) / 100;
-    const sellerPayable = cartSubtotal - commissionAmt;
     const driverPayout = 15; // Short town slab
-    const deliveryMargin = deliveryFee - driverPayout;
+    const newOrders = cartShopIds.map((shopId, index): Order => {
+      const shop = MOCK_SHOPS.find((item) => item.id === shopId);
+      const shopItems = cart.filter((item) => item.product.shop_id === shopId);
+      const subtotal = shopItems.reduce((sum, item) => {
+        const price = item.variant ? item.variant.selling_price : item.product.selling_price;
+        return sum + price * item.quantity;
+      }, 0);
+      const orderDeliveryFee = index === 0 ? deliveryFee : 0;
+      const commissionAmt = (subtotal * commissionPct) / 100;
+      const orderId = `ord-${Date.now()}-${index}`;
 
-    const newOrder: Order = {
-      id: `ord-${Date.now()}`,
-      order_number: generateOrderNumber(),
-      customer_id: currentUser.id,
-      customer_name: currentUser.full_name,
-      customer_phone: currentUser.phone_number,
-      shop_id: cartShopId,
-      shop_name: shopName,
-      shop_address: shopAddress,
-      delivery_address: selectedAddress,
-      items: cart.map((c) => ({
-        id: `ord-item-${Date.now()}-${Math.random()}`,
-        order_id: "",
-        product_id: c.product.id,
-        product_name: c.product.name,
-        variant_name: c.variant?.variant_name,
-        unit_price: c.variant ? c.variant.selling_price : c.product.selling_price,
-        quantity: c.quantity,
-        total_price: (c.variant ? c.variant.selling_price : c.product.selling_price) * c.quantity,
-      })),
-      subtotal_amount: cartSubtotal,
-      discount_amount: 0,
-      delivery_fee: deliveryFee,
-      total_payable: cartTotal,
-      commission_percentage: commissionPct,
-      platform_commission_amount: commissionAmt,
-      seller_payable_amount: sellerPayable,
-      driver_payout_amount: driverPayout,
-      platform_delivery_margin: deliveryMargin,
-      status: "placed",
-      delivery_otp: generateOTP(),
-      special_instructions: instructions,
-      placed_at: new Date().toISOString(),
-      shop_response_deadline: new Date(Date.now() + 5 * 60 * 1000).toISOString(),
-    };
+      return {
+        id: orderId,
+        order_number: generateOrderNumber(),
+        customer_id: currentUser.id,
+        customer_name: currentUser.full_name,
+        customer_phone: currentUser.phone_number,
+        shop_id: shopId,
+        shop_name: shop?.shop_name || shopItems[0].product.shop_name || "Gogamukh Merchant",
+        shop_address: shop ? `${shop.address_line}, ${shop.area}` : "Gogamukh Town",
+        delivery_address: selectedAddress,
+        items: shopItems.map((item) => {
+          const unitPrice = item.variant ? item.variant.selling_price : item.product.selling_price;
+          return {
+            id: `ord-item-${Date.now()}-${Math.random()}`,
+            order_id: "",
+            product_id: item.product.id,
+            product_name: item.product.name,
+            variant_name: item.variant?.variant_name,
+            unit_price: unitPrice,
+            quantity: item.quantity,
+            total_price: unitPrice * item.quantity,
+          };
+        }),
+        subtotal_amount: subtotal,
+        discount_amount: 0,
+        delivery_fee: orderDeliveryFee,
+        total_payable: subtotal + orderDeliveryFee,
+        commission_percentage: commissionPct,
+        platform_commission_amount: commissionAmt,
+        seller_payable_amount: subtotal - commissionAmt,
+        driver_payout_amount: driverPayout,
+        platform_delivery_margin: orderDeliveryFee - driverPayout,
+        status: "placed",
+        delivery_otp: generateOTP(),
+        special_instructions: instructions,
+        placed_at: new Date().toISOString(),
+        shop_response_deadline: new Date(Date.now() + 5 * 60 * 1000).toISOString(),
+      };
+    });
 
-    setOrders((prev) => [newOrder, ...prev]);
+    setOrders((prev) => [...newOrders, ...prev]);
     clearCart();
 
-    return { success: true, orderId: newOrder.id };
+    return { success: true, orderId: newOrders[0].id };
   };
 
   // State Machine Order Actions
@@ -454,7 +459,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
         setSelectedAddress,
         addAddress,
         cart,
-        cartShopId,
+        cartShopIds,
         addToCart,
         removeFromCart,
         updateCartQuantity,

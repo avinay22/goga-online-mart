@@ -1,8 +1,13 @@
 import { type ClassValue, clsx } from "clsx";
 import { twMerge } from "tailwind-merge";
+import type { Product } from "@/types";
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
+}
+
+export function isHotFood(product: Product): boolean {
+  return product.is_hot_food ?? product.category_slug === "food-restaurants";
 }
 
 export function formatPrice(amount: number): string {
