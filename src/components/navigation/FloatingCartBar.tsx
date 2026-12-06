@@ -9,7 +9,7 @@ import { ShoppingBag, ArrowRight } from "lucide-react";
 
 export default function FloatingCartBar() {
   const pathname = usePathname();
-  const { cart, cartTotal } = useMarketplace();
+  const { cart, cartShopIds, cartTotal } = useMarketplace();
 
   // Hide on cart, checkout, or non-customer portals
   if (
@@ -24,7 +24,9 @@ export default function FloatingCartBar() {
   }
 
   const totalItems = cart.reduce((sum, item) => sum + item.quantity, 0);
-  const shopName = cart[0]?.product.shop_name || "Local Shop";
+  const shopName =
+    cart.find((item) => item.product.shop_id === cartShopIds[0])?.product.shop_name || "Local Shop";
+  const shopLabel = cartShopIds.length === 1 ? shopName : `${cartShopIds.length} shops`;
 
   return (
     <div className="fixed bottom-[60px] md:bottom-6 left-3 right-3 md:left-auto md:right-6 md:w-96 z-40 transition-all duration-300 animate-in fade-in slide-in-from-bottom-4">
@@ -39,15 +41,11 @@ export default function FloatingCartBar() {
           <div className="truncate">
             <div className="flex items-center gap-2">
               <span className="font-black text-xs sm:text-sm">
-                {totalItems} {totalItems === 1 ? "Item" : "Items"}
-              </span>
-              <span className="text-white/60">•</span>
-              <span className="font-black text-xs sm:text-sm text-[#F5D061]">
-                {formatPrice(cartTotal)}
+                {totalItems} {totalItems === 1 ? "item" : "items"} • {shopLabel}
               </span>
             </div>
             <div className="text-[10px] sm:text-[11px] text-[#FAF5EB]/90 truncate">
-              {shopName}
+              {formatPrice(cartTotal)}
             </div>
           </div>
         </div>

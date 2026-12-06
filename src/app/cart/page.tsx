@@ -11,15 +11,14 @@ import {
   Minus,
   ArrowRight,
   ShoppingBag,
-  Store,
   ShieldCheck,
-  Truck,
   Sparkles,
 } from "lucide-react";
 
 export default function CartPage() {
   const {
     cart,
+    cartShopIds,
     cartSubtotal,
     deliveryFee,
     cartTotal,
@@ -52,7 +51,21 @@ export default function CartPage() {
     );
   }
 
-  const shopName = cart[0].product.shop_name || "Local Merchant";
+  const cartGroups = cart.reduce<Map<string, { shopName: string; items: typeof cart }>>(
+    (groups, item) => {
+      const group = groups.get(item.product.shop_id);
+      if (group) {
+        group.items.push(item);
+      } else {
+        groups.set(item.product.shop_id, {
+          shopName: item.product.shop_name || "Local Merchant",
+          items: [item],
+        });
+      }
+      return groups;
+    },
+    new Map()
+  );
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12 space-y-8">
@@ -63,7 +76,7 @@ export default function CartPage() {
             Shopping Cart
           </h1>
           <p className="text-xs text-forest-700 mt-1">
-            Order fulfilled directly by <strong className="text-forest-900">{shopName}</strong>
+            Items from {cartShopIds.length} {cartShopIds.length === 1 ? "shop" : "shops"}
           </p>
         </div>
         <button
@@ -78,79 +91,76 @@ export default function CartPage() {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
         {/* Cart Items List */}
         <div className="lg:col-span-8 space-y-4">
-          {/* Single Shop Guarantee Notice */}
-          <div className="p-3.5 rounded-xl bg-forest-50 border border-forest-800/10 flex items-center gap-3 text-xs text-forest-800">
-            <Store className="w-4 h-4 text-forest-800 shrink-0" />
-            <div>
-              <span className="font-semibold">Single-Shop Express Order:</span> All items will be packed together at {shopName} for rapid Tum-Tum delivery.
-            </div>
-          </div>
+          <div className="bg-white rounded-2xl border border-forest-800/10 shadow-sm overflow-hidden">
+            {Array.from(cartGroups, ([shopId, group]) => (
+              <section key={shopId}>
+                <h2 className="px-4 sm:px-5 py-3 bg-forest-50 font-semibold text-xs text-forest-900 border-b border-forest-800/10">
+                  {group.shopName}
+                </h2>
+                <div className="divide-y divide-forest-800/10">
+                  {group.items.map((item) => {
+                    const unitPrice = item.variant ? item.variant.selling_price : item.product.selling_price;
+                    const lineTotal = unitPrice * item.quantity;
 
-          <div className="bg-white rounded-2xl border border-forest-800/10 divide-y divide-forest-800/10 shadow-sm overflow-hidden">
-            {cart.map((item) => {
-              const unitPrice = item.variant ? item.variant.selling_price : item.product.selling_price;
-              const lineTotal = unitPrice * item.quantity;
+                    return (
+                      <div key={item.id} className="p-4 sm:p-5 flex items-center gap-4">
+                        <div className="relative w-16 h-16 sm:w-20 sm:h-20 rounded-lg overflow-hidden bg-sage-50 shrink-0 border border-forest-800/10">
+                          <Image
+                            src={item.product.images[0] || "/placeholder.jpg"}
+                            alt={item.product.name}
+                            fill
+                            sizes="80px"
+                            className="object-cover"
+                          />
+                        </div>
 
-              return (
-                <div key={item.id} className="p-4 sm:p-5 flex items-center gap-4">
-                  {/* Thumbnail */}
-                  <div className="relative w-16 h-16 sm:w-20 sm:h-20 rounded-lg overflow-hidden bg-sage-50 shrink-0 border border-forest-800/10">
-                    <Image
-                      src={item.product.images[0] || "/placeholder.jpg"}
-                      alt={item.product.name}
-                      fill
-                      sizes="80px"
-                      className="object-cover"
-                    />
-                  </div>
+                        <div className="flex-1 min-w-0">
+                          <h3 className="font-semibold text-xs sm:text-sm text-charcoal-900 truncate">
+                            {item.product.name}
+                          </h3>
+                          <div className="text-[11px] text-forest-600 mt-0.5">
+                            {item.variant ? item.variant.variant_name : item.product.unit}
+                          </div>
+                          <div className="font-bold text-xs sm:text-sm text-forest-900 mt-1">
+                            {formatPrice(unitPrice)}
+                          </div>
+                        </div>
 
-                  {/* Info */}
-                  <div className="flex-1 min-w-0">
-                    <h3 className="font-semibold text-xs sm:text-sm text-charcoal-900 truncate">
-                      {item.product.name}
-                    </h3>
-                    <div className="text-[11px] text-forest-600 mt-0.5">
-                      {item.variant ? item.variant.variant_name : item.product.unit}
-                    </div>
-                    <div className="font-bold text-xs sm:text-sm text-forest-900 mt-1">
-                      {formatPrice(unitPrice)}
-                    </div>
-                  </div>
+                        <div className="flex items-center border border-forest-800/20 rounded-lg bg-ivory overflow-hidden">
+                          <button
+                            onClick={() => updateCartQuantity(item.id, -1)}
+                            className="p-1.5 text-forest-800 hover:bg-forest-100 transition-colors"
+                          >
+                            <Minus className="w-3.5 h-3.5" />
+                          </button>
+                          <span className="px-2.5 font-bold text-xs text-forest-900 min-w-[28px] text-center">
+                            {item.quantity}
+                          </span>
+                          <button
+                            onClick={() => updateCartQuantity(item.id, 1)}
+                            className="p-1.5 text-forest-800 hover:bg-forest-100 transition-colors"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
 
-                  {/* Quantity Stepper */}
-                  <div className="flex items-center border border-forest-800/20 rounded-lg bg-ivory overflow-hidden">
-                    <button
-                      onClick={() => updateCartQuantity(item.id, -1)}
-                      className="p-1.5 text-forest-800 hover:bg-forest-100 transition-colors"
-                    >
-                      <Minus className="w-3.5 h-3.5" />
-                    </button>
-                    <span className="px-2.5 font-bold text-xs text-forest-900 min-w-[28px] text-center">
-                      {item.quantity}
-                    </span>
-                    <button
-                      onClick={() => updateCartQuantity(item.id, 1)}
-                      className="p-1.5 text-forest-800 hover:bg-forest-100 transition-colors"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-
-                  {/* Line Total & Remove */}
-                  <div className="text-right shrink-0">
-                    <div className="font-bold text-xs sm:text-sm text-forest-900">
-                      {formatPrice(lineTotal)}
-                    </div>
-                    <button
-                      onClick={() => removeFromCart(item.id)}
-                      className="text-forest-400 hover:text-terracotta transition-colors mt-1"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
+                        <div className="text-right shrink-0">
+                          <div className="font-bold text-xs sm:text-sm text-forest-900">
+                            {formatPrice(lineTotal)}
+                          </div>
+                          <button
+                            onClick={() => removeFromCart(item.id)}
+                            className="text-forest-400 hover:text-terracotta transition-colors mt-1"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
-              );
-            })}
+              </section>
+            ))}
           </div>
         </div>
 
