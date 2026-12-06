@@ -114,6 +114,7 @@ export interface Product {
   id: string;
   shop_id: string;
   shop_name?: string;
+  is_hot_food?: boolean;
   category_id: string;
   category_slug?: string;
   name: string;
