@@ -194,7 +194,7 @@ export default function OrderTrackingPage({ params }: { params: Promise<{ id: st
                 <Play className="w-3.5 h-3.5 text-muga-600" />
                 <span>Simulation Controls (Test Real-Time Flow):</span>
               </span>
-              <span className="text-[10px] text-forest-600 font-normal">Click to trigger next role's action</span>
+              <span className="text-[10px] text-forest-600 font-normal">Click to trigger next role&apos;s action</span>
             </div>
 
             <div className="flex flex-wrap gap-2 text-xs">

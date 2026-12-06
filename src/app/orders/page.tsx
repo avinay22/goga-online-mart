@@ -24,7 +24,7 @@ export default function OrdersHistoryPage() {
         <div className="p-12 text-center bg-white rounded-2xl border border-forest-800/10 space-y-3">
           <Package className="w-12 h-12 text-forest-400 mx-auto" />
           <h3 className="font-serif font-bold text-lg text-forest-900">No Orders Yet</h3>
-          <p className="text-xs text-forest-700">You haven't placed any orders in Gogamukh Mart yet.</p>
+          <p className="text-xs text-forest-700">You haven&apos;t placed any orders in Gogamukh Mart yet.</p>
           <Link href="/" className="inline-block px-4 py-2 rounded-lg bg-forest-800 text-white text-xs font-semibold">
             Start Shopping
           </Link>

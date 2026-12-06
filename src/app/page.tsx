@@ -68,7 +68,7 @@ export default function HomePage() {
               <div className="inline-flex items-center gap-1.5 sm:gap-2 px-3 py-1 sm:px-3.5 sm:py-1.5 rounded-full bg-white border-2 border-[#C71F2D]/30 shadow-sm">
                 <BihuDholPepaIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
                 <span className="text-[10px] sm:text-xs font-serif font-black text-[#C71F2D] uppercase tracking-wider">
-                  Gogamukh Town Hyper-Local Mart
+                  AVISHAN MART • Gogamukh
                 </span>
                 <span className="text-[9px] sm:text-[10px] font-bold text-forest-900 bg-[#C71F2D]/10 px-2 py-0.5 rounded-full">
                   Dhemaji, Assam
@@ -271,39 +271,36 @@ export default function HomePage() {
               </div>
 
               <h2 className="font-serif font-black text-xl sm:text-4xl text-forest-950 leading-tight">
-                5-Delivery Reward Loop: <br />
-                <span className="text-[#C71F2D]">Earn 1 Free Tum-Tum Delivery for Every 5 Orders!</span>
+                7-Delivery Reward Loop: <br />
+                <span className="text-[#C71F2D]">Earn 1 Free Tum-Tum Delivery Every 7 Orders!</span>
               </h2>
 
               <p className="text-xs sm:text-sm text-forest-800 leading-relaxed font-medium">
-                Every qualifying order you place with any verified Gogamukh shop brings you closer to a 100% free Tum-Tum delivery anywhere in town. Unlocked rewards apply automatically at checkout!
+                Every qualifying order you place with any verified AVISHAN MART shop brings you closer to a free delivery in that mode. Unlocked rewards apply automatically at checkout!
               </p>
 
-              {/* Progress Milestones: 5 Assamese Jaapi / Reward Stamps */}
+              {/* Progress Milestones: 7 Assamese Jaapi / Reward Stamps */}
               <div className="pt-2 space-y-2">
                 <div className="flex justify-between text-[11px] sm:text-xs font-black text-forest-950">
                   <span>Your Current Cycle Progress:</span>
-                  <span className="text-[#C71F2D] font-extrabold">{completedDeliveriesCount} of 5 Completed</span>
+                  <span className="text-[#C71F2D] font-extrabold">{completedDeliveriesCount % 7} of 7 Completed</span>
                 </div>
 
-                <div className="grid grid-cols-5 gap-1.5 sm:gap-3 pt-1">
-                  {[1, 2, 3, 4, 5].map((step) => {
-                    const isEarned = step <= (completedDeliveriesCount % 5 || (completedDeliveriesCount >= 5 ? 5 : 0));
+                <div className="grid grid-cols-7 gap-1 sm:gap-2 pt-1">
+                  {[1, 2, 3, 4, 5, 6, 7].map((step) => {
+                    const isEarned = step <= (completedDeliveriesCount % 7 || (completedDeliveriesCount >= 7 ? 7 : 0));
                     return (
                       <div
                         key={step}
-                        className={`p-1.5 sm:p-3 rounded-xl sm:rounded-2xl border-2 flex flex-col items-center text-center transition-all ${
+                        className={`p-1 sm:p-2 rounded-xl border-2 flex flex-col items-center text-center transition-all ${
                           isEarned
                             ? "bg-[#C71F2D] text-white border-[#991522] shadow-md scale-105"
                             : "bg-[#FAF4EA] text-forest-800 border-[#C71F2D]/20 opacity-75"
                         }`}
                       >
-                        <MasterJaapiGamusaCrest className="w-5 h-5 sm:w-8 sm:h-8 drop-shadow" />
-                        <span className="text-[9px] sm:text-[11px] font-black mt-0.5 sm:mt-1">
+                        <MasterJaapiGamusaCrest className="w-4 h-4 sm:w-6 sm:h-6 drop-shadow" />
+                        <span className="text-[8px] sm:text-[10px] font-black mt-0.5">
                           #{step}
-                        </span>
-                        <span className="text-[7px] sm:text-[9px] font-bold opacity-90 truncate max-w-full">
-                          {isEarned ? "Done" : "Pending"}
                         </span>
                       </div>
                     );

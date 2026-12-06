@@ -39,7 +39,7 @@ export default function Header() {
               </div>
               <div className="flex flex-col">
                 <span className="font-serif font-black text-base sm:text-2xl text-forest-950 tracking-tight leading-none">
-                  Gogamukh <span className="text-[#C71F2D]">Mart</span>
+                  AVISHAN <span className="text-[#C71F2D]">MART</span>
                 </span>
                 {/* Desktop tagline only (on mobile, the hero section displays the tagline prominently) */}
                 <span className="hidden sm:inline text-[10px] sm:text-xs font-serif font-bold text-[#C71F2D] tracking-tight mt-0.5">

@@ -13,7 +13,7 @@ export default function CategoriesPage() {
           <span>Marketplace Directory</span>
         </div>
         <h1 className="font-serif font-bold text-3xl sm:text-4xl text-forest-900 mt-1">
-          All 10 Shopping Categories
+          All 10 Business Categories
         </h1>
         <p className="text-xs sm:text-sm text-forest-700 mt-1">
           Explore certified local merchants across Gogamukh Bazar, Station Road, and Chauldhowa

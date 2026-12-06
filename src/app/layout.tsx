@@ -15,14 +15,14 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
-  title: "Gogamukh Online Mart — Our Gogamukh • Our Shops • Our Doorsteps",
+  title: "AVISHAN MART — Our Gogamukh • Our Shops • Our Doorsteps",
   description:
-    "Complete hyper-local shopping and Tum-Tum delivery ecosystem for Gogamukh, Dhemaji, Assam. Fresh groceries, delicious restaurant thalis, medicines, daily tiffin, and authentic Assamese & Mising handloom delivered directly to your doorstep.",
+    "AVISHAN MART hyper-local marketplace and Tum-Tum delivery ecosystem launching in Gogamukh, Dhemaji, Assam. Groceries, local restaurants, OTC pharmacy, fashion, gifts, and books delivered to your doorstep.",
   manifest: "/manifest.json",
   appleWebApp: {
     capable: true,
     statusBarStyle: "default",
-    title: "Gogamukh Mart",
+    title: "AVISHAN MART",
   },
 };
 
@@ -33,7 +33,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en">
-      <body className="min-h-screen flex flex-col bg-[#FFFDF8] text-charcoal-900 selection:bg-[#F5D061] selection:text-forest-950 antialiased overflow-x-hidden">
+      <body className="min-h-screen flex flex-col bg-[#FFFDF8] text-charcoal-900 selection:bg-[#F5D061] selection:text-forest-950 antialiased overflow-x-clip">
         <MarketplaceProvider>
           <RoleSwitcherBar />
           <Header />

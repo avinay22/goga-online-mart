@@ -23,7 +23,7 @@ export default function SellerProductsPage() {
             Product Catalogue
           </h1>
           <p className="text-xs text-forest-700 mt-0.5">
-            Manage your store's listings, retail prices, and instant availability
+            Manage your store&apos;s listings, retail prices, and instant availability
           </p>
         </div>
 

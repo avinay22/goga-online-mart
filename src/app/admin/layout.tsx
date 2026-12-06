@@ -13,7 +13,7 @@ import {
   Settings,
   ArrowLeft,
   ShieldCheck,
-  RotateCcw,
+  UserPlus,
 } from "lucide-react";
 import { useMarketplace } from "@/lib/store";
 
@@ -25,6 +25,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
   const navLinks = [
     { href: "/admin/dashboard", label: "Operations Pulse", icon: <LayoutDashboard className="w-4 h-4" /> },
+    { href: "/admin/onboarding", label: "Onboarding & Approvals", icon: <UserPlus className="w-4 h-4" /> },
     {
       href: "/admin/orders",
       label: "Orders Command",
@@ -32,9 +33,9 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
       badge: activeOrdersCount > 0 ? activeOrdersCount : null,
     },
     { href: "/admin/sellers", label: "Shops & Merchants", icon: <Store className="w-4 h-4" /> },
-    { href: "/admin/drivers", label: "Tum-Tum Fleet", icon: <Truck className="w-4 h-4" /> },
-    { href: "/admin/delivery-pricing", label: "Delivery Pricing Engine", icon: <Sliders className="w-4 h-4" /> },
-    { href: "/admin/settlements", label: "Daily Settlements Batch", icon: <IndianRupee className="w-4 h-4" /> },
+    { href: "/admin/drivers", label: "Delivery Fleet", icon: <Truck className="w-4 h-4" /> },
+    { href: "/admin/delivery-pricing", label: "Delivery Pricing", icon: <Sliders className="w-4 h-4" /> },
+    { href: "/admin/settlements", label: "Payouts & Ledger", icon: <IndianRupee className="w-4 h-4" /> },
     { href: "/admin/settings", label: "System Rules & SLAs", icon: <Settings className="w-4 h-4" /> },
   ];
 
@@ -48,8 +49,8 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
               <ShieldCheck className="w-5 h-5 text-muga-400" />
             </div>
             <div>
-              <span className="text-[10px] text-muga-400 uppercase font-bold tracking-wider">Command Center</span>
-              <h2 className="font-serif font-bold text-base text-white">Gogamukh Mart HQ</h2>
+              <span className="text-[10px] text-muga-400 uppercase font-bold tracking-wider">Master Admin</span>
+              <h2 className="font-serif font-bold text-base text-white">AVISHAN MART HQ</h2>
             </div>
           </div>
 
