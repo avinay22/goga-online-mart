@@ -30,7 +30,18 @@ interface MarketplaceContextType {
   // Cart
   cart: CartItem[];
   cartShopIds: string[];
-  addToCart: (product: Product, quantity?: number, variant?: ProductVariant) => { success: boolean; error?: string };
+  activeShopId: string | null;
+  activeShopName: string | null;
+  addToCart: (
+    product: Product,
+    quantity?: number,
+    variant?: ProductVariant
+  ) => { success: boolean; error?: string; conflictShopName?: string };
+  startNewCartWithProduct: (
+    product: Product,
+    quantity?: number,
+    variant?: ProductVariant
+  ) => void;
   removeFromCart: (cartItemId: string) => void;
   updateCartQuantity: (cartItemId: string, delta: number) => void;
   clearCart: () => void;
@@ -198,23 +209,29 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     setSelectedAddress(newAddr);
   };
 
-  // Cart operations
+  // Cart operations (One-Shop-Per-Checkout at launch; never silently switch shops)
+  const activeShopId = cart.length > 0 ? cart[0].product.shop_id : null;
+  const activeShopName = cart.length > 0
+    ? cart[0].product.shop_name ||
+      MOCK_SHOPS.find((s) => s.id === cart[0].product.shop_id)?.shop_name ||
+      "Active Shop"
+    : null;
+
   const getShopName = (shopId: string, fallback?: string) =>
     fallback || MOCK_SHOPS.find((shop) => shop.id === shopId)?.shop_name || "Local Merchant";
 
   const addToCart = (product: Product, quantity = 1, variant?: ProductVariant) => {
-    const hotFoodItem = cart.find((item) => isHotFood(item.product));
-    if (hotFoodItem && hotFoodItem.product.shop_id !== product.shop_id) {
-      return {
-        success: false,
-        error: `Hot food orders must come from one shop only. Your hot food is from ${getShopName(hotFoodItem.product.shop_id, hotFoodItem.product.shop_name)}; add items from that shop or clear your cart first.`,
-      };
+    if (product.stock_quantity <= 0) {
+      return { success: false, error: "This item is currently out of stock." };
     }
 
-    if (isHotFood(product) && cart.some((item) => item.product.shop_id !== product.shop_id)) {
+    if (activeShopId && activeShopId !== product.shop_id) {
+      const currentName = getShopName(activeShopId, activeShopName || undefined);
+      const nextName = getShopName(product.shop_id, product.shop_name);
       return {
         success: false,
-        error: `Hot food orders must come from one shop only. ${getShopName(product.shop_id, product.shop_name)} is the hot-food shop; remove items from other shops before adding it.`,
+        conflictShopName: currentName,
+        error: `Your cart is from ${currentName}. Adding from ${nextName} will start a separate cart/order.`,
       };
     }
 
@@ -241,6 +258,21 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     });
 
     return { success: true };
+  };
+
+  const startNewCartWithProduct = (
+    product: Product,
+    quantity = 1,
+    variant?: ProductVariant
+  ) => {
+    setCart([
+      {
+        id: `cart-item-${Date.now()}-${Math.random()}`,
+        product,
+        variant,
+        quantity,
+      },
+    ]);
   };
 
   const removeFromCart = (cartItemId: string) => {
@@ -460,7 +492,10 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
         addAddress,
         cart,
         cartShopIds,
+        activeShopId,
+        activeShopName,
         addToCart,
+        startNewCartWithProduct,
         removeFromCart,
         updateCartQuantity,
         clearCart,

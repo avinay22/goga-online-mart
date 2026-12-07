@@ -9,9 +9,10 @@ import { formatPrice } from "@/lib/utils";
 import { Plus, Minus, Check, AlertCircle } from "lucide-react";
 
 export default function ProductCard({ product }: { product: Product }) {
-  const { addToCart, updateCartQuantity, cart } = useMarketplace();
+  const { addToCart, startNewCartWithProduct, updateCartQuantity, cart } = useMarketplace();
   const [added, setAdded] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [hasShopConflict, setHasShopConflict] = useState(false);
 
   const isOutOfStock = product.stock_quantity <= 0;
   const discountPct = Math.round(((product.mrp - product.selling_price) / product.mrp) * 100);
@@ -29,16 +30,29 @@ export default function ProductCard({ product }: { product: Product }) {
     if (res.success) {
       setAdded(true);
       setErrorMsg(null);
+      setHasShopConflict(false);
       setTimeout(() => setAdded(false), 1200);
     } else if (res.error) {
       setErrorMsg(res.error);
+      setHasShopConflict(Boolean(res.conflictShopName));
     }
+  };
+
+  const handleConfirmNewShopCart = (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    startNewCartWithProduct(product, 1);
+    setErrorMsg(null);
+    setHasShopConflict(false);
+    setAdded(true);
+    setTimeout(() => setAdded(false), 1200);
   };
 
   const handleDecrease = (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    updateCartQuantity(product.id, cartQuantity - 1);
+    if (!cartItem) return;
+    updateCartQuantity(cartItem.id, -1);
   };
 
   const handleIncrease = (e: React.MouseEvent) => {
@@ -163,11 +177,22 @@ export default function ProductCard({ product }: { product: Product }) {
           )}
         </div>
 
-        {/* Single-Shop Conflict Error Alert */}
+        {/* Single-Shop Cart Conflict Prompt (Never silently switches shops) */}
         {errorMsg && (
-          <div className="mt-1.5 p-1.5 rounded-lg bg-[#C71F2D]/10 border border-[#C71F2D]/30 text-[9px] text-[#C71F2D] flex items-start gap-1 font-semibold">
-            <AlertCircle className="w-3 h-3 shrink-0 mt-0.5" />
-            <span className="flex-1 leading-tight">{errorMsg}</span>
+          <div className="mt-2 p-2 rounded-xl bg-[#C71F2D]/10 border border-[#C71F2D]/30 text-[10px] text-[#C71F2D] space-y-1.5 font-semibold">
+            <div className="flex items-start gap-1">
+              <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+              <span className="flex-1 leading-tight">{errorMsg}</span>
+            </div>
+            {hasShopConflict && (
+              <button
+                type="button"
+                onClick={handleConfirmNewShopCart}
+                className="w-full py-1 px-2 rounded-lg bg-[#C71F2D] text-white text-[10px] font-bold hover:bg-[#A81925]"
+              >
+                Start New Cart with This Shop
+              </button>
+            )}
           </div>
         )}
       </div>

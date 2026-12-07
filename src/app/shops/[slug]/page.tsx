@@ -1,18 +1,26 @@
 "use client";
 
-import React, { use } from "react";
+import React, { use, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
-import { MOCK_SHOPS, MOCK_PRODUCTS } from "@/lib/mock-data";
+import { MOCK_CATEGORIES, MOCK_SHOPS, MOCK_PRODUCTS } from "@/lib/mock-data";
 import ProductCard from "@/components/marketplace/ProductCard";
-import { MapPin, Phone, Clock, Star, ArrowLeft, ShieldCheck } from "lucide-react";
+import { MapPin, Phone, Clock, Star, ArrowLeft } from "lucide-react";
 
 export default function ShopProfilePage({ params }: { params: Promise<{ slug: string }> }) {
   const resolvedParams = use(params);
   const slug = resolvedParams.slug;
+  const [selectedCat, setSelectedCat] = useState<string>("all");
 
   const shop = MOCK_SHOPS.find((s) => s.slug === slug);
   const shopProducts = MOCK_PRODUCTS.filter((p) => p.shop_id === shop?.id);
+  const shopCategorySlugs = Array.from(
+    new Set(shopProducts.map((p) => p.category_slug).filter(Boolean) as string[])
+  );
+  const visibleProducts =
+    selectedCat === "all"
+      ? shopProducts
+      : shopProducts.filter((p) => p.category_slug === selectedCat);
 
   if (!shop) {
     return (
@@ -106,18 +114,50 @@ export default function ShopProfilePage({ params }: { params: Promise<{ slug: st
 
       {/* Shop Products Catalogue */}
       <div className="space-y-4">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <h2 className="font-serif font-bold text-xl sm:text-2xl text-forest-900">
             Products from {shop.shop_name}
           </h2>
           <span className="text-xs text-forest-600 font-medium">
-            {shopProducts.length} items available
+            {visibleProducts.length} items available
           </span>
         </div>
 
-        {shopProducts.length > 0 ? (
+        {shopCategorySlugs.length > 1 && (
+          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
+            <button
+              onClick={() => setSelectedCat("all")}
+              className={`px-3 py-1.5 rounded-full text-xs font-bold shrink-0 border ${
+                selectedCat === "all"
+                  ? "bg-[#C71F2D] text-white border-[#C71F2D]"
+                  : "bg-white text-forest-800 border-forest-800/15"
+              }`}
+            >
+              All Categories ({shopProducts.length})
+            </button>
+            {shopCategorySlugs.map((catSlug) => {
+              const catName =
+                MOCK_CATEGORIES.find((c) => c.slug === catSlug)?.name || catSlug;
+              return (
+                <button
+                  key={catSlug}
+                  onClick={() => setSelectedCat(catSlug)}
+                  className={`px-3 py-1.5 rounded-full text-xs font-bold shrink-0 border ${
+                    selectedCat === catSlug
+                      ? "bg-[#C71F2D] text-white border-[#C71F2D]"
+                      : "bg-white text-forest-800 border-forest-800/15"
+                  }`}
+                >
+                  {catName}
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {visibleProducts.length > 0 ? (
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
-            {shopProducts.map((product) => (
+            {visibleProducts.map((product) => (
               <ProductCard key={product.id} product={product} />
             ))}
           </div>
