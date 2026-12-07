@@ -53,6 +53,19 @@ export const shopOnboardingSchema = z.object({
     .optional()
     .transform((v) => (typeof v === "number" && !Number.isNaN(v) ? v : undefined)),
   description: z.string().trim().max(500).optional().or(z.literal("")),
+  shop_username: z
+    .string()
+    .trim()
+    .max(60)
+    .regex(/^[a-zA-Z0-9_-]*$/, "Use letters, numbers, - or _ only")
+    .optional()
+    .or(z.literal("")),
+  shop_password: z
+    .string()
+    .trim()
+    .max(60)
+    .optional()
+    .or(z.literal("")),
 });
 
 export type ShopOnboardingInput = z.input<typeof shopOnboardingSchema>;

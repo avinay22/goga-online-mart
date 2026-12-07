@@ -11,6 +11,7 @@ import {
   createShopOnboarding,
   listOnboardedShops,
 } from "@/server/services/onboarding";
+import { resetShopPassword } from "@/server/auth/shop-credentials";
 
 function handleRouteError(err: unknown) {
   if (err instanceof AuthError) {
@@ -55,8 +56,10 @@ export async function POST(req: NextRequest) {
   }
 }
 
-const approveSchema = z.object({
+const patchSchema = z.object({
+  action: z.enum(["approve", "reset_password"]).optional().default("approve"),
   shop_id: z.string().uuid("Invalid shop ID"),
+  shop_password: z.string().trim().max(60).optional().or(z.literal("")),
 });
 
 export async function PATCH(req: NextRequest) {
@@ -68,8 +71,17 @@ export async function PATCH(req: NextRequest) {
     }
 
     const json = await req.json();
-    const { shop_id } = approveSchema.parse(json);
-    const result = await approveShopOnboarding(shop_id, actorId);
+    const parsed = patchSchema.parse(json);
+
+    if (parsed.action === "reset_password") {
+      const credentials = await resetShopPassword({
+        shopId: parsed.shop_id,
+        rawPassword: parsed.shop_password || undefined,
+      });
+      return NextResponse.json({ shop_id: parsed.shop_id, credentials });
+    }
+
+    const result = await approveShopOnboarding(parsed.shop_id, actorId);
     return NextResponse.json(result);
   } catch (err) {
     return handleRouteError(err);

@@ -14,7 +14,9 @@ import { APPROVED_SHOP_TYPES } from "@/lib/constants/categories";
 import {
   CheckCircle2,
   Clock,
+  Copy,
   FileCheck2,
+  KeyRound,
   Loader2,
   ShieldAlert,
   Store,
@@ -56,6 +58,11 @@ export default function AdminOnboardingPage() {
   const [drivers, setDrivers] = useState<DriverItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [bannerMsg, setBannerMsg] = useState<{ type: "success" | "error"; text: string } | null>(null);
+  const [issuedCredentials, setIssuedCredentials] = useState<{
+    shopName: string;
+    shop_username: string;
+    shop_password: string;
+  } | null>(null);
 
   const shopForm = useForm<ShopOnboardingInput>({
     resolver: zodResolver(shopOnboardingSchema),
@@ -78,6 +85,8 @@ export default function AdminOnboardingPage() {
       setup_fee_paid: true,
       commission_override_pct: undefined,
       description: "",
+      shop_username: "",
+      shop_password: "",
     },
   });
 
@@ -134,9 +143,39 @@ export default function AdminOnboardingPage() {
     }
     setShops((prev) => [data.shop, ...prev]);
     shopForm.reset();
+    if (data.credentials) {
+      setIssuedCredentials({
+        shopName: data.shop.shop_name,
+        shop_username: data.credentials.shop_username,
+        shop_password: data.credentials.shop_password,
+      });
+    }
     setBannerMsg({
       type: "success",
       text: `Created ${data.shop.shop_name} with Shop ID ${data.shop.shop_code}.`,
+    });
+  };
+
+  const onResetShopPassword = async (shopId: string, shopName: string) => {
+    setBannerMsg(null);
+    const res = await fetch("/api/admin/onboarding/shops", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "reset_password", shop_id: shopId }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      setBannerMsg({ type: "error", text: data.error || "Failed to reset shop password." });
+      return;
+    }
+    setIssuedCredentials({
+      shopName,
+      shop_username: data.credentials.shop_username,
+      shop_password: data.credentials.shop_password,
+    });
+    setBannerMsg({
+      type: "success",
+      text: `Issued new Seller Panel password for ${shopName}.`,
     });
   };
 
@@ -234,6 +273,40 @@ export default function AdminOnboardingPage() {
             <ShieldAlert className="w-4 h-4 shrink-0" />
           )}
           <span>{bannerMsg.text}</span>
+        </div>
+      )}
+
+      {issuedCredentials && (
+        <div className="p-4 rounded-2xl bg-slate-900 text-white border border-slate-700 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="space-y-1 text-xs">
+            <div className="flex items-center gap-1.5 text-amber-300 font-bold">
+              <KeyRound className="w-4 h-4" />
+              <span>Seller Panel Credentials for {issuedCredentials.shopName}</span>
+            </div>
+            <div className="font-mono text-[12px] space-x-4">
+              <span>
+                Shop Username: <strong className="text-emerald-300">{issuedCredentials.shop_username}</strong>
+              </span>
+              <span>
+                Password: <strong className="text-emerald-300">{issuedCredentials.shop_password}</strong>
+              </span>
+            </div>
+            <p className="text-[11px] text-slate-300">
+              Share these credentials privately with the shop owner to sign in at /seller/login.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              navigator.clipboard?.writeText(
+                `AVISHAN MART Seller Login\nShop: ${issuedCredentials.shopName}\nShop Username: ${issuedCredentials.shop_username}\nPassword: ${issuedCredentials.shop_password}`
+              );
+            }}
+            className="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-bold flex items-center gap-1.5 self-start sm:self-center shrink-0"
+          >
+            <Copy className="w-3.5 h-3.5" />
+            <span>Copy Credentials</span>
+          </button>
         </div>
       )}
 
@@ -413,6 +486,29 @@ export default function AdminOnboardingPage() {
               </div>
             </div>
 
+            <div className="grid grid-cols-2 gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200">
+              <div>
+                <label className="font-semibold text-slate-700 block mb-1">
+                  Shop Login Username <span className="text-slate-400 font-normal">(optional)</span>
+                </label>
+                <input
+                  {...shopForm.register("shop_username")}
+                  placeholder="Auto (e.g. GMK-SHP-001)"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white focus:outline-none focus:border-slate-900"
+                />
+              </div>
+              <div>
+                <label className="font-semibold text-slate-700 block mb-1">
+                  Shop Login Password <span className="text-slate-400 font-normal">(optional)</span>
+                </label>
+                <input
+                  {...shopForm.register("shop_password")}
+                  placeholder="Auto-generated if blank"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white focus:outline-none focus:border-slate-900"
+                />
+              </div>
+            </div>
+
             <button
               type="submit"
               disabled={shopForm.formState.isSubmitting}
@@ -462,7 +558,16 @@ export default function AdminOnboardingPage() {
                       </div>
                     </div>
 
-                    <div className="shrink-0">
+                    <div className="shrink-0 flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => onResetShopPassword(shop.id, shop.shop_name)}
+                        className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold flex items-center gap-1"
+                        title="Issue new Seller Panel password"
+                      >
+                        <KeyRound className="w-3.5 h-3.5" />
+                        <span>Reset Password</span>
+                      </button>
                       {shop.onboarding_status === "approved" ? (
                         <span className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-50 text-emerald-700 text-xs font-bold border border-emerald-200">
                           <CheckCircle2 className="w-3.5 h-3.5" />

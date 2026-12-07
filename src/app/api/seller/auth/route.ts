@@ -1,25 +1,20 @@
 import { NextRequest, NextResponse } from "next/server";
-import { cookies } from "next/headers";
 import { z } from "zod";
-import { indianPhoneSchema, otpCodeSchema } from "@/lib/validators/common";
+import { isSupabaseConfigured } from "@/server/auth/session";
 import {
-  getAuthenticatedActor,
-  isSupabaseConfigured,
-} from "@/server/auth/session";
-import { findAuthorizedShopsByPhone } from "@/server/services/onboarding";
-
-const SELLER_PHONE_COOKIE = "avishan_seller_phone";
-const ACTIVE_SHOP_COOKIE = "avishan_active_shop_id";
+  ACTIVE_SHOP_COOKIE,
+  getSellerSession,
+  getWebsiteSession,
+  SELLER_SESSION_COOKIE,
+  SellerSessionPayload,
+  signSessionPayload,
+  verifyShopCredentials,
+} from "@/server/auth/shop-credentials";
 
 const loginPayloadSchema = z.object({
   action: z.literal("login"),
-  phone_number: indianPhoneSchema,
-  otp_code: otpCodeSchema,
-});
-
-const selectShopPayloadSchema = z.object({
-  action: z.literal("select_shop"),
-  shop_id: z.string().uuid("Invalid shop ID"),
+  shop_username: z.string().trim().min(2, "Shop Username / Number is required").max(60),
+  password: z.string().min(1, "Password is required").max(100),
 });
 
 const logoutPayloadSchema = z.object({
@@ -28,52 +23,43 @@ const logoutPayloadSchema = z.object({
 
 const postSchema = z.discriminatedUnion("action", [
   loginPayloadSchema,
-  selectShopPayloadSchema,
   logoutPayloadSchema,
 ]);
 
 export async function GET() {
   try {
-    const cookieStore = await cookies();
-    const activeShopId = cookieStore.get(ACTIVE_SHOP_COOKIE)?.value ?? null;
+    const [websiteSession, sellerSession] = await Promise.all([
+      getWebsiteSession(),
+      getSellerSession(),
+    ]);
 
-    if (isSupabaseConfigured()) {
-      const actor = await getAuthenticatedActor();
-      if (!actor) {
-        return NextResponse.json({
-          mode: "supabase",
-          authenticated: false,
-          activeShopId: null,
-          shops: [],
-        });
-      }
-      const { shops } = await findAuthorizedShopsByPhone(actor.phoneNumber);
-      const validActive =
-        shops.find((s) => s.id === activeShopId)?.id ??
-        (shops.length === 1 ? shops[0].id : null);
+    const mode = isSupabaseConfigured() ? "supabase" : "mock";
 
+    if (!sellerSession) {
       return NextResponse.json({
-        mode: "supabase",
-        authenticated: shops.length > 0,
-        phoneNumber: actor.phoneNumber,
-        activeShopId: validActive,
-        shops,
+        mode,
+        websiteAuthenticated: Boolean(websiteSession),
+        phoneNumber: websiteSession?.phoneNumber ?? null,
+        authenticated: false,
+        activeShopId: null,
+        shops: [],
       });
     }
 
-    // Development mock session (uses registered phone cookie, defaults to demo seller for preview)
-    const mockPhone = cookieStore.get(SELLER_PHONE_COOKIE)?.value ?? "+919000000001";
-    const { shops } = await findAuthorizedShopsByPhone(mockPhone);
-    const validActive =
-      shops.find((s) => s.id === activeShopId)?.id ??
-      (shops.length >= 1 ? shops[0].id : null);
-
     return NextResponse.json({
-      mode: "mock",
-      authenticated: shops.length > 0,
-      phoneNumber: mockPhone,
-      activeShopId: validActive,
-      shops,
+      mode,
+      websiteAuthenticated: Boolean(websiteSession),
+      phoneNumber: websiteSession?.phoneNumber ?? sellerSession.phoneNumber,
+      authenticated: true,
+      activeShopId: sellerSession.shopId,
+      shops: [
+        {
+          id: sellerSession.shopId,
+          shop_code: sellerSession.shopCode,
+          shop_name: sellerSession.shopName,
+          shop_username: sellerSession.shopUsername,
+        },
+      ],
     });
   } catch (err) {
     const message = err instanceof Error ? err.message : "Failed to resolve seller session";
@@ -85,84 +71,73 @@ export async function POST(req: NextRequest) {
   try {
     const json = await req.json();
     const parsed = postSchema.parse(json);
-    const cookieStore = await cookies();
 
     if (parsed.action === "logout") {
       const res = NextResponse.json({ success: true, redirectTo: "/seller/login" });
-      res.cookies.delete(SELLER_PHONE_COOKIE);
+      res.cookies.delete(SELLER_SESSION_COOKIE);
       res.cookies.delete(ACTIVE_SHOP_COOKIE);
       return res;
     }
 
-    if (parsed.action === "login") {
-      const { mode, shops } = await findAuthorizedShopsByPhone(parsed.phone_number);
-
-      if (shops.length === 0) {
-        return NextResponse.json(
-          {
-            error:
-              "No seller account or authorized shop found for this phone number. Public seller registration is disabled; please contact AVISHAN MART Admin.",
-          },
-          { status: 403 }
-        );
-      }
-
-      const redirectTo = shops.length === 1 ? "/seller/dashboard" : "/seller/select-shop";
-      const res = NextResponse.json({
-        mode,
-        authenticated: true,
-        shops,
-        activeShopId: shops.length === 1 ? shops[0].id : null,
-        redirectTo,
-      });
-
-      res.cookies.set(SELLER_PHONE_COOKIE, parsed.phone_number, {
-        httpOnly: true,
-        sameSite: "lax",
-        path: "/",
-        maxAge: 60 * 60 * 24 * 30,
-      });
-
-      if (shops.length === 1) {
-        res.cookies.set(ACTIVE_SHOP_COOKIE, shops[0].id, {
-          httpOnly: true,
-          sameSite: "lax",
-          path: "/",
-          maxAge: 60 * 60 * 24 * 30,
-        });
-      } else {
-        res.cookies.delete(ACTIVE_SHOP_COOKIE);
-      }
-
-      return res;
-    }
-
-    // action === "select_shop"
-    const currentPhone = isSupabaseConfigured()
-      ? (await getAuthenticatedActor())?.phoneNumber
-      : cookieStore.get(SELLER_PHONE_COOKIE)?.value ?? "+919000000001";
-
-    if (!currentPhone) {
-      return NextResponse.json({ error: "Seller authentication required" }, { status: 401 });
-    }
-
-    const { shops } = await findAuthorizedShopsByPhone(currentPhone);
-    const matchedShop = shops.find((s) => s.id === parsed.shop_id);
-
-    if (!matchedShop) {
+    const websiteSession = await getWebsiteSession();
+    if (!websiteSession) {
       return NextResponse.json(
-        { error: "Forbidden: you are not authorized to manage this shop" },
-        { status: 403 }
+        {
+          error: "Please sign in to the website with your phone number first.",
+          requireWebsiteLogin: true,
+          redirectTo: "/login?next=/seller/login",
+        },
+        { status: 401 }
       );
     }
 
+    const matched = await verifyShopCredentials({
+      shopUsername: parsed.shop_username,
+      rawPassword: parsed.password,
+    });
+
+    if (!matched) {
+      return NextResponse.json(
+        {
+          error:
+            "Invalid Shop Number / Username or Password. Public seller registration is disabled; please use the credentials issued by AVISHAN MART Admin.",
+        },
+        { status: 401 }
+      );
+    }
+
+    const sellerPayload: SellerSessionPayload = {
+      shopId: matched.shopId,
+      shopCode: matched.shopCode,
+      shopUsername: matched.shopUsername,
+      shopName: matched.shopName,
+      phoneNumber: websiteSession.phoneNumber,
+      issuedAt: Date.now(),
+    };
+
     const res = NextResponse.json({
-      success: true,
-      activeShop: matchedShop,
+      mode: isSupabaseConfigured() ? "supabase" : "mock",
+      authenticated: true,
+      activeShopId: matched.shopId,
+      shops: [
+        {
+          id: matched.shopId,
+          shop_code: matched.shopCode,
+          shop_name: matched.shopName,
+          shop_username: matched.shopUsername,
+        },
+      ],
       redirectTo: "/seller/dashboard",
     });
 
-    res.cookies.set(ACTIVE_SHOP_COOKIE, matchedShop.id, {
+    res.cookies.set(SELLER_SESSION_COOKIE, signSessionPayload(sellerPayload), {
+      httpOnly: true,
+      sameSite: "lax",
+      path: "/",
+      maxAge: 60 * 60 * 24 * 30,
+    });
+
+    res.cookies.set(ACTIVE_SHOP_COOKIE, matched.shopId, {
       httpOnly: true,
       sameSite: "lax",
       path: "/",
@@ -173,11 +148,11 @@ export async function POST(req: NextRequest) {
   } catch (err) {
     if (err instanceof z.ZodError) {
       return NextResponse.json(
-        { error: "Validation failed", details: err.flatten().fieldErrors },
+        { error: err.issues[0]?.message || "Invalid login payload" },
         { status: 400 }
       );
     }
-    const message = err instanceof Error ? err.message : "Seller auth error";
+    const message = err instanceof Error ? err.message : "Seller sign-in failed";
     return NextResponse.json({ error: message }, { status: 500 });
   }
 }

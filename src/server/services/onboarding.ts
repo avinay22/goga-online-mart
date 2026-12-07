@@ -1,6 +1,7 @@
 import "server-only";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { isSupabaseConfigured } from "@/server/auth/session";
+import { provisionShopCredentials } from "@/server/auth/shop-credentials";
 import {
   DriverOnboardingInput,
   LAUNCH_CATEGORIES,
@@ -184,7 +185,11 @@ export async function listOnboardedShops(): Promise<{
 export async function createShopOnboarding(
   input: ShopOnboardingInput,
   actorId: string | null
-): Promise<{ mode: "mock" | "supabase"; shop: OnboardedShopRecord }> {
+): Promise<{
+  mode: "mock" | "supabase";
+  shop: OnboardedShopRecord;
+  credentials: { shop_username: string; shop_password: string };
+}> {
   const category =
     LAUNCH_CATEGORIES.find((c) => c.slug === input.category_slug) ?? LAUNCH_CATEGORIES[0];
   const shopType =
@@ -224,7 +229,15 @@ export async function createShopOnboarding(
       created_at: new Date().toISOString(),
     };
     mockShopsStore.unshift(created);
-    return { mode: "mock", shop: created };
+    const credentials = await provisionShopCredentials({
+      shopId: created.id,
+      shopCode: created.shop_code,
+      shopName: created.shop_name,
+      shopUsername: input.shop_username,
+      rawPassword: input.shop_password,
+      createdBy: actorId,
+    });
+    return { mode: "mock", shop: created, credentials };
   }
 
   const admin = createAdminSupabaseClient();
@@ -326,6 +339,15 @@ export async function createShopOnboarding(
     new_state: { shop_code: shopCode, onboarding_status: onboardingStatus },
   });
 
+  const credentials = await provisionShopCredentials({
+    shopId: shopRow.id,
+    shopCode,
+    shopName: shopRow.shop_name,
+    shopUsername: input.shop_username,
+    rawPassword: input.shop_password,
+    createdBy: actorId,
+  });
+
   return {
     mode: "supabase",
     shop: {
@@ -351,6 +373,7 @@ export async function createShopOnboarding(
       status: "pending_approval",
       created_at: shopRow.created_at,
     },
+    credentials,
   };
 }
 

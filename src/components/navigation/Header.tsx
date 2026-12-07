@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useMarketplace } from "@/lib/store";
 import {
@@ -10,6 +10,8 @@ import {
   Sparkles,
   ChevronDown,
   UtensilsCrossed,
+  UserCheck,
+  LogIn,
 } from "lucide-react";
 import { formatPrice } from "@/lib/utils";
 import {
@@ -21,6 +23,18 @@ export default function Header() {
   const { cart, selectedAddress, savedAddresses, setSelectedAddress, gogoPoints, cartTotal } = useMarketplace();
   const [isAddressModalOpen, setIsAddressModalOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
+  const [authUser, setAuthUser] = useState<{ phoneNumber: string; fullName: string } | null>(null);
+
+  useEffect(() => {
+    fetch("/api/auth/phone")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data?.authenticated && data.user) {
+          setAuthUser(data.user);
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   const cartItemCount = cart.reduce((sum, item) => sum + item.quantity, 0);
 
@@ -96,6 +110,26 @@ export default function Header() {
               >
                 <Sparkles className="w-3.5 h-3.5 text-[#D4A338] fill-[#D4A338]" />
                 <span className="font-black text-[#C71F2D]">{gogoPoints} pts</span>
+              </Link>
+
+              {/* Phone Sign In / Account Badge */}
+              <Link
+                href={authUser ? "/profile" : "/login"}
+                className="flex items-center gap-1 px-2.5 py-1.5 sm:py-2 rounded-xl bg-white hover:bg-[#FAF4EA] border border-forest-900/15 text-forest-950 transition-colors text-[11px] sm:text-xs font-bold shadow-sm shrink-0"
+              >
+                {authUser ? (
+                  <>
+                    <UserCheck className="w-3.5 h-3.5 text-emerald-700" />
+                    <span className="hidden md:inline max-w-[90px] truncate">
+                      {authUser.phoneNumber.replace("+91", "")}
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <LogIn className="w-3.5 h-3.5 text-[#C71F2D]" />
+                    <span className="hidden sm:inline">Sign In</span>
+                  </>
+                )}
               </Link>
 
               {/* Cart Button (Always fully visible on mobile right edge!) */}

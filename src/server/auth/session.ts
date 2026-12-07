@@ -1,5 +1,12 @@
 import "server-only";
+import { cookies } from "next/headers";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
+import { createAdminSupabaseClient } from "@/lib/supabase/admin";
+import {
+  verifySessionToken,
+  WEBSITE_SESSION_COOKIE,
+  WebsiteSessionPayload,
+} from "@/server/auth/tokens";
 import { AdminPermission, ROLE_DEFAULT_PERMISSIONS } from "@/lib/constants/permissions";
 import { AppRole, AuthenticatedActor, ShopMembershipRecord } from "@/types/database";
 
@@ -41,33 +48,45 @@ export async function getAuthenticatedActor(): Promise<AuthenticatedActor | null
     error: authError,
   } = await supabase.auth.getUser();
 
-  if (authError || !user) {
-    return null;
+  let actorUserId: string | null = !authError && user ? user.id : null;
+
+  if (!actorUserId) {
+    const cookieStore = await cookies();
+    const websiteSession = verifySessionToken<WebsiteSessionPayload>(
+      cookieStore.get(WEBSITE_SESSION_COOKIE)?.value
+    );
+    if (!websiteSession?.userId) {
+      return null;
+    }
+    actorUserId = websiteSession.userId;
   }
+
+  const db = !authError && user ? supabase : createAdminSupabaseClient();
+  if (!db) return null;
 
   const [{ data: profile }, { data: roleRows }, { data: membershipRows }, { data: adminRows }] =
     await Promise.all([
-      supabase
+      db
         .from("profiles")
         .select("id, phone_number, full_name, is_active")
-        .eq("id", user.id)
+        .eq("id", actorUserId)
         .single(),
-      supabase
+      db
         .from("user_roles")
         .select("role")
-        .eq("user_id", user.id)
+        .eq("user_id", actorUserId)
         .eq("is_active", true),
-      supabase
+      db
         .from("shop_members")
         .select(
           "id, shop_id, user_id, member_role, is_active, shop:shops(id, shop_code, shop_name, slug, status)"
         )
-        .eq("user_id", user.id)
+        .eq("user_id", actorUserId)
         .eq("is_active", true),
-      supabase
+      db
         .from("admin_permissions")
         .select("admin_role, permissions")
-        .eq("user_id", user.id)
+        .eq("user_id", actorUserId)
         .eq("is_active", true),
     ]);
 

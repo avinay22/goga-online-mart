@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
   LayoutDashboard,
   ShoppingBag,
@@ -24,6 +24,7 @@ interface ActiveShopSummary {
 
 export default function SellerLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const router = useRouter();
   const { orders } = useMarketplace();
   const [activeShop, setActiveShop] = useState<ActiveShopSummary | null>(null);
   const [shopCount, setShopCount] = useState(0);
@@ -32,6 +33,11 @@ export default function SellerLayout({ children }: { children: React.ReactNode }
     fetch("/api/seller/auth")
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
+        if (!data) return;
+        if (!data.authenticated && pathname !== "/seller/login" && pathname !== "/seller/onboarding") {
+          router.replace(data.websiteAuthenticated ? "/seller/login" : "/login?next=/seller/login");
+          return;
+        }
         if (data?.shops) {
           setShopCount(data.shops.length);
           const matched =
@@ -42,7 +48,18 @@ export default function SellerLayout({ children }: { children: React.ReactNode }
         }
       })
       .catch(() => {});
-  }, [pathname]);
+  }, [pathname, router]);
+
+  const handleSellerLogout = async () => {
+    await fetch("/api/seller/auth", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "logout" }),
+    });
+    setActiveShop(null);
+    router.push("/seller/login");
+    router.refresh();
+  };
 
   // Pending seller orders
   const pendingOrders = orders.filter((o) => ["placed", "waiting_shop_approval"].includes(o.status));
@@ -88,13 +105,24 @@ export default function SellerLayout({ children }: { children: React.ReactNode }
                   <span>Switch Shop ({shopCount})</span>
                 </Link>
               )}
-              <Link
-                href="/seller/login"
-                className="inline-flex items-center gap-1 text-[11px] font-semibold text-forest-300 hover:text-white"
-              >
-                <KeyRound className="w-3 h-3" />
-                <span>Seller Sign In</span>
-              </Link>
+              {activeShop ? (
+                <button
+                  type="button"
+                  onClick={handleSellerLogout}
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-forest-300 hover:text-white"
+                >
+                  <KeyRound className="w-3 h-3" />
+                  <span>Sign Out Shop</span>
+                </button>
+              ) : (
+                <Link
+                  href="/seller/login"
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-forest-300 hover:text-white"
+                >
+                  <KeyRound className="w-3 h-3" />
+                  <span>Seller Sign In</span>
+                </Link>
+              )}
             </div>
           </div>
 

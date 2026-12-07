@@ -1,16 +1,16 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { indianPhoneSchema, otpCodeSchema } from "@/lib/validators/common";
-import { KeyRound, Loader2, ShieldCheck, Store } from "lucide-react";
+import { Eye, EyeOff, KeyRound, Loader2, Lock, Phone, ShieldCheck, Store } from "lucide-react";
 
 const sellerLoginSchema = z.object({
-  phone_number: indianPhoneSchema,
-  otp_code: otpCodeSchema,
+  shop_username: z.string().trim().min(2, "Shop Username / Number is required").max(60),
+  password: z.string().min(1, "Password is required").max(100),
 });
 
 type SellerLoginInput = z.infer<typeof sellerLoginSchema>;
@@ -18,22 +18,35 @@ type SellerLoginInput = z.infer<typeof sellerLoginSchema>;
 export default function SellerLoginPage() {
   const router = useRouter();
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [otpRequested, setOtpRequested] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
+  const [checkingPhone, setCheckingPhone] = useState(true);
+  const [websitePhone, setWebsitePhone] = useState<string | null>(null);
+  const [mode, setMode] = useState<"supabase" | "mock">("supabase");
+
+  useEffect(() => {
+    fetch("/api/seller/auth")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data?.mode) setMode(data.mode);
+        if (data && !data.websiteAuthenticated) {
+          router.replace("/login?next=/seller/login");
+          return;
+        }
+        if (data?.phoneNumber) {
+          setWebsitePhone(data.phoneNumber);
+        }
+      })
+      .catch(() => {})
+      .finally(() => setCheckingPhone(false));
+  }, [router]);
 
   const form = useForm<SellerLoginInput>({
     resolver: zodResolver(sellerLoginSchema),
     defaultValues: {
-      phone_number: "+919000000001",
-      otp_code: "",
+      shop_username: "",
+      password: "",
     },
   });
-
-  const handleRequestOtp = async () => {
-    const valid = await form.trigger("phone_number");
-    if (!valid) return;
-    setErrorMsg(null);
-    setOtpRequested(true);
-  };
 
   const onSubmit = async (values: SellerLoginInput) => {
     setErrorMsg(null);
@@ -42,18 +55,30 @@ export default function SellerLoginPage() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         action: "login",
-        phone_number: values.phone_number,
-        otp_code: values.otp_code,
+        shop_username: values.shop_username,
+        password: values.password,
       }),
     });
     const data = await res.json();
     if (!res.ok) {
+      if (data.requireWebsiteLogin) {
+        router.push("/login?next=/seller/login");
+        return;
+      }
       setErrorMsg(data.error || "Unable to sign in.");
       return;
     }
     router.push(data.redirectTo || "/seller/dashboard");
     router.refresh();
   };
+
+  if (checkingPhone) {
+    return (
+      <div className="max-w-md mx-auto py-16 text-center text-xs text-forest-700">
+        Verifying your website phone session...
+      </div>
+    );
+  }
 
   return (
     <div className="max-w-md mx-auto py-8 sm:py-12">
@@ -64,21 +89,35 @@ export default function SellerLoginPage() {
           </div>
           <div>
             <h1 className="font-serif font-black text-xl text-forest-950">
-              AVISHAN MART Seller Login
+              Seller Panel Login
             </h1>
             <p className="text-xs text-forest-700">
-              Registered shop owners &amp; authorised staff only
+              Sign in with your Admin-issued Shop Number &amp; Password
             </p>
           </div>
         </div>
 
+        {websitePhone && (
+          <div className="px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-[11px] text-emerald-800 flex items-center justify-between">
+            <span className="flex items-center gap-1.5 font-semibold">
+              <Phone className="w-3.5 h-3.5" />
+              <span>Website Phone: {websitePhone}</span>
+            </span>
+            <Link href="/login?next=/seller/login" className="underline font-bold">
+              Switch
+            </Link>
+          </div>
+        )}
+
         <div className="p-3 rounded-xl bg-[#FAF4EA] border border-[#D4A338]/40 text-[11px] text-forest-800 flex items-start gap-2">
           <ShieldCheck className="w-4 h-4 text-[#C71F2D] shrink-0 mt-0.5" />
           <span>
-            Public seller registration is disabled. New shops are onboarded and verified by AVISHAN MART Admin.
-            <span className="block mt-1 font-semibold">
-              Dev preview phone: <code className="font-mono">+919000000001</code> (enter any 4–6 digit test OTP).
-            </span>
+            Public seller registration is disabled. Enter the <strong>Shop Username / Number</strong> and <strong>Password</strong> provided by AVISHAN MART Admin. Each shop&apos;s products, stock, and orders are strictly isolated.
+            {mode === "mock" && (
+              <span className="block mt-1 font-semibold">
+                Dev mock credentials: <code className="font-mono">GMK-SHP-001</code> / <code className="font-mono">Demo@1234</code>
+              </span>
+            )}
           </span>
         </div>
 
@@ -91,44 +130,49 @@ export default function SellerLoginPage() {
         <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4 text-xs">
           <div>
             <label className="font-bold text-forest-950 block mb-1">
-              Registered Mobile Number
+              Shop Number / Username
             </label>
-            <div className="flex gap-2">
+            <div className="relative">
               <input
-                {...form.register("phone_number")}
-                placeholder="+919876543210"
-                className="flex-1 px-3.5 py-2.5 rounded-xl border border-forest-800/20 focus:outline-none focus:border-[#C71F2D]"
+                {...form.register("shop_username")}
+                placeholder="e.g. GMK-SHP-001"
+                autoComplete="username"
+                className="w-full pl-9 pr-3.5 py-2.5 rounded-xl border border-forest-800/20 focus:outline-none focus:border-[#C71F2D] font-mono"
               />
-              <button
-                type="button"
-                onClick={handleRequestOtp}
-                className="px-3.5 py-2.5 rounded-xl bg-forest-900 hover:bg-forest-800 text-white font-bold shrink-0"
-              >
-                {otpRequested ? "Resend OTP" : "Send OTP"}
-              </button>
+              <Store className="w-4 h-4 text-forest-500 absolute left-3 top-1/2 -translate-y-1/2" />
             </div>
-            {form.formState.errors.phone_number && (
+            {form.formState.errors.shop_username && (
               <p className="text-red-600 text-[11px] mt-1">
-                {form.formState.errors.phone_number.message}
+                {form.formState.errors.shop_username.message}
               </p>
             )}
           </div>
 
           <div>
             <label className="font-bold text-forest-950 block mb-1">
-              SMS OTP Code
+              Shop Password
             </label>
             <div className="relative">
               <input
-                {...form.register("otp_code")}
-                placeholder="Enter 4–6 digit OTP"
-                className="w-full pl-9 pr-3.5 py-2.5 rounded-xl border border-forest-800/20 focus:outline-none focus:border-[#C71F2D]"
+                type={showPassword ? "text" : "password"}
+                {...form.register("password")}
+                placeholder="Enter your shop password"
+                autoComplete="current-password"
+                className="w-full pl-9 pr-10 py-2.5 rounded-xl border border-forest-800/20 focus:outline-none focus:border-[#C71F2D]"
               />
-              <KeyRound className="w-4 h-4 text-forest-500 absolute left-3 top-1/2 -translate-y-1/2" />
+              <Lock className="w-4 h-4 text-forest-500 absolute left-3 top-1/2 -translate-y-1/2" />
+              <button
+                type="button"
+                onClick={() => setShowPassword((prev) => !prev)}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-forest-500 hover:text-forest-800"
+                aria-label={showPassword ? "Hide password" : "Show password"}
+              >
+                {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
             </div>
-            {form.formState.errors.otp_code && (
+            {form.formState.errors.password && (
               <p className="text-red-600 text-[11px] mt-1">
-                {form.formState.errors.otp_code.message}
+                {form.formState.errors.password.message}
               </p>
             )}
           </div>
@@ -138,8 +182,12 @@ export default function SellerLoginPage() {
             disabled={form.formState.isSubmitting}
             className="w-full py-3 rounded-xl bg-[#C71F2D] hover:bg-[#A81925] text-white font-black text-xs flex items-center justify-center gap-2 shadow-sm disabled:opacity-50"
           >
-            {form.formState.isSubmitting && <Loader2 className="w-4 h-4 animate-spin" />}
-            <span>Verify &amp; Access Authorised Shops</span>
+            {form.formState.isSubmitting ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <KeyRound className="w-4 h-4" />
+            )}
+            <span>Open My Shop Panel</span>
           </button>
         </form>
       </div>

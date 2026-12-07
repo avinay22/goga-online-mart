@@ -1,9 +1,25 @@
-import React from "react";
+"use client";
+
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { Store, Truck, ShieldCheck, MapPin, Phone, Mail } from "lucide-react";
+import { Store, Truck, ShieldCheck, MapPin, Phone, Mail, Lock } from "lucide-react";
 import { MasterJaapiGamusaCrest, AuthenticGamusaBanner, MisingTribalBorder } from "@/components/brand/AssameseMotifs";
 
 export default function Footer() {
+  const [websiteLoggedIn, setWebsiteLoggedIn] = useState(false);
+
+  useEffect(() => {
+    fetch("/api/auth/phone")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        setWebsiteLoggedIn(Boolean(data?.authenticated));
+      })
+      .catch(() => {});
+  }, []);
+
+  const panelHref = (target: string) =>
+    websiteLoggedIn ? target : `/login?next=${encodeURIComponent(target)}`;
+
   return (
     <footer className="bg-[#0D2418] text-[#FAF5EB] mt-20 border-t-4 border-[#C71F2D] relative">
       {/* Top Authentic Phulam Gamusa Ribbon */}
@@ -50,31 +66,51 @@ export default function Footer() {
             </ul>
           </div>
 
-          {/* Partner with us */}
+          {/* Ecosystem Panels (3 clean panels, phone login required first) */}
           <div className="space-y-3">
             <h4 className="font-serif font-bold text-sm text-[#F5D061] uppercase tracking-wider">
               Join The Ecosystem
             </h4>
-            <ul className="space-y-2 text-xs text-[#FAF5EB]/80 font-medium">
-              <li>
-                <Link href="/seller/onboarding" className="hover:text-white flex items-center gap-1.5 transition-colors">
+            <div className="space-y-2 text-xs">
+              <Link
+                href={panelHref("/seller/login")}
+                className="flex items-center justify-between px-3 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 transition-colors"
+              >
+                <span className="flex items-center gap-2 font-semibold text-white">
                   <Store className="w-3.5 h-3.5 text-[#F5D061]" />
-                  <span>Register Your Shop (From ₹3,000)</span>
-                </Link>
-              </li>
-              <li>
-                <Link href="/driver/onboarding" className="hover:text-white flex items-center gap-1.5 transition-colors">
+                  <span>Seller Panel</span>
+                </span>
+                <span className="text-[10px] text-[#F5D061] font-bold">Shop Login →</span>
+              </Link>
+
+              <Link
+                href={panelHref("/driver/dashboard")}
+                className="flex items-center justify-between px-3 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 transition-colors"
+              >
+                <span className="flex items-center gap-2 font-semibold text-white">
                   <Truck className="w-3.5 h-3.5 text-emerald-400" />
-                  <span>Tum-Tum Driver Partner (₹99 Fee)</span>
-                </Link>
-              </li>
-              <li>
-                <Link href="/admin/dashboard" className="hover:text-white flex items-center gap-1.5 transition-colors">
+                  <span>Delivery Person Panel</span>
+                </span>
+                <span className="text-[10px] text-emerald-300 font-bold">Fleet →</span>
+              </Link>
+
+              <Link
+                href={panelHref("/admin/dashboard")}
+                className="flex items-center justify-between px-3 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 transition-colors"
+              >
+                <span className="flex items-center gap-2 font-semibold text-white">
                   <ShieldCheck className="w-3.5 h-3.5 text-[#F5D061]" />
-                  <span>Master Command Panel</span>
-                </Link>
-              </li>
-            </ul>
+                  <span>Main Super Admin Panel</span>
+                </span>
+                <span className="text-[10px] text-[#F5D061] font-bold">Admin →</span>
+              </Link>
+            </div>
+            {!websiteLoggedIn && (
+              <p className="text-[10px] text-[#FAF5EB]/60 flex items-center gap-1">
+                <Lock className="w-3 h-3 text-[#F5D061]" />
+                <span>Phone login required first before opening a panel.</span>
+              </p>
+            )}
           </div>
 
           {/* Service Area & Contact */}
