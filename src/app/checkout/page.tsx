@@ -27,10 +27,11 @@ export default function CheckoutPage() {
     savedAddresses,
     setSelectedAddress,
     createOrder,
+    clearCart,
   } = useMarketplace();
 
   const [instructions, setInstructions] = useState("");
-  const [paymentMethod, setPaymentMethod] = useState<"razorpay" | "upi_qr">("razorpay");
+  const [upiApp, setUpiApp] = useState<"gpay" | "phonepe" | "paytm" | "bhim">("gpay");
   const [isProcessing, setIsProcessing] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -49,16 +50,75 @@ export default function CheckoutPage() {
     setIsProcessing(true);
     setErrorMsg(null);
 
-    // Simulate verified Razorpay transaction processing
-    await new Promise((r) => setTimeout(r, 1200));
+    try {
+      const hasUuidProducts = cart.every((item) =>
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(item.product.id)
+      );
 
-    const result = await createOrder(instructions);
-    setIsProcessing(false);
+      if (hasUuidProducts) {
+        const orderRes = await fetch("/api/orders", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            items: cart.map((item) => ({
+              product_id: item.product.id,
+              quantity: item.quantity,
+            })),
+            address: {
+              recipient_name: selectedAddress.recipient_name,
+              phone_number: selectedAddress.phone_number,
+              address_line1: selectedAddress.address_line1,
+              area_colony: selectedAddress.area_colony,
+              landmark: selectedAddress.landmark || "",
+              pincode: selectedAddress.pincode || "787056",
+            },
+            notes: instructions,
+          }),
+        });
 
-    if (result.success && result.orderId) {
-      router.push(`/orders/${result.orderId}`);
-    } else {
-      setErrorMsg(result.error || "Failed to place order. Please try again.");
+        const orderData = await orderRes.json();
+        if (!orderRes.ok) {
+          if (orderData.requireWebsiteLogin) {
+            router.push("/login?next=/checkout");
+            return;
+          }
+          setErrorMsg(orderData.error || "Unable to create order.");
+          return;
+        }
+
+        const verifyRes = await fetch("/api/payments/verify", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            order_id: orderData.orderId,
+            gateway_order_id: orderData.gatewayOrderId,
+            upi_app: upiApp,
+          }),
+        });
+
+        const verifyData = await verifyRes.json();
+        if (!verifyRes.ok) {
+          setErrorMsg(verifyData.error || "UPI verification failed.");
+          return;
+        }
+
+        clearCart();
+        router.push(`/orders/${orderData.orderId}`);
+        return;
+      }
+
+      // Fallback for non-UUID mock catalog items
+      await new Promise((r) => setTimeout(r, 900));
+      const result = await createOrder(instructions);
+      if (result.success && result.orderId) {
+        router.push(`/orders/${result.orderId}`);
+      } else {
+        setErrorMsg(result.error || "Failed to place order. Please try again.");
+      }
+    } catch {
+      setErrorMsg("Network error while processing UPI checkout.");
+    } finally {
+      setIsProcessing(false);
     }
   };
 
@@ -131,43 +191,42 @@ export default function CheckoutPage() {
             />
           </div>
 
-          {/* Step 3: Payment Method */}
+          {/* Step 3: 100% UPI Payment Method */}
           <div className="bg-white rounded-2xl border border-forest-800/10 p-5 shadow-sm space-y-3">
             <div className="flex items-center justify-between pb-2 border-b border-forest-800/10">
               <div className="flex items-center gap-2">
                 <CreditCard className="w-4 h-4 text-forest-800" />
-                <h3 className="font-serif font-bold text-base text-forest-900">Payment Gateway</h3>
+                <h3 className="font-serif font-bold text-base text-forest-900">Pay via UPI App</h3>
               </div>
-              <span className="text-[10px] uppercase font-bold text-forest-600 bg-sage-200 px-2 py-0.5 rounded">
-                Razorpay Sandbox
+              <span className="text-[10px] uppercase font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded">
+                100% UPI • Zero Cash Hassle
               </span>
             </div>
 
-            <div className="space-y-2">
-              <label
-                onClick={() => setPaymentMethod("razorpay")}
-                className={`flex items-center justify-between p-3 rounded-xl border cursor-pointer transition-all ${
-                  paymentMethod === "razorpay"
-                    ? "bg-forest-50 border-forest-800 ring-1 ring-forest-800"
-                    : "bg-white border-forest-800/10"
-                }`}
-              >
-                <div className="flex items-center gap-3">
-                  <input
-                    type="radio"
-                    name="payment"
-                    checked={paymentMethod === "razorpay"}
-                    onChange={() => setPaymentMethod("razorpay")}
-                    className="accent-forest-800"
-                  />
-                  <div className="text-xs">
-                    <span className="font-bold text-forest-900 block">Instant UPI & Cards</span>
-                    <span className="text-forest-600 text-[11px]">Google Pay, PhonePe, Paytm, RuPay, Cards & NetBanking</span>
-                  </div>
-                </div>
-                <span className="text-xs font-bold text-emerald-700">Verified</span>
-              </label>
+            <div className="grid grid-cols-2 gap-2 text-xs">
+              {[
+                { id: "gpay" as const, label: "Google Pay (GPay)" },
+                { id: "phonepe" as const, label: "PhonePe" },
+                { id: "paytm" as const, label: "Paytm UPI" },
+                { id: "bhim" as const, label: "BHIM / Any UPI" },
+              ].map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setUpiApp(opt.id)}
+                  className={`p-3 rounded-xl border text-left font-bold transition-all ${
+                    upiApp === opt.id
+                      ? "bg-forest-50 border-forest-800 ring-1 ring-forest-800 text-forest-950"
+                      : "bg-white border-forest-800/15 text-forest-800 hover:border-forest-800/40"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
             </div>
+            <p className="text-[11px] text-forest-600">
+              Payment is held safely by AVISHAN MART and automatically split to the shopkeeper &amp; delivery partner once delivered.
+            </p>
           </div>
         </div>
 

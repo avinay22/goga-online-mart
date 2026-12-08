@@ -2,6 +2,7 @@ import "server-only";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { isSupabaseConfigured } from "@/server/auth/session";
 import { canTransitionOrder } from "@/lib/constants/state-machines";
+import { creditOrderLedgersOnDelivery } from "@/server/services/checkout";
 import { OrderStatus } from "@/types/database";
 
 export interface SellerOrderRecord {
@@ -221,6 +222,10 @@ export async function transitionSellerOrder(
       shop_order_id: orderId,
       delivery_status: "searching_for_driver",
     });
+  }
+
+  if (targetStatus === "delivered") {
+    await creditOrderLedgersOnDelivery(orderId);
   }
 
   await admin.from("audit_logs").insert({

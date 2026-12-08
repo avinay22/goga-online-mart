@@ -1,34 +1,37 @@
 import { NextRequest, NextResponse } from "next/server";
-import crypto from "crypto";
+import { verifyRazorpayWebhookSignature } from "@/server/integrations/payments";
+import { confirmUpiPayment } from "@/server/services/checkout";
 
 export async function POST(req: NextRequest) {
   try {
     const rawBody = await req.text();
     const signature = req.headers.get("x-razorpay-signature");
-    const secret = process.env.RAZORPAY_KEY_SECRET || "rzp_secret_dummy_test_key";
 
-    // Verify cryptographic signature
-    if (signature) {
-      const expectedSignature = crypto
-        .createHmac("sha256", secret)
-        .update(rawBody)
-        .digest("hex");
-
-      if (expectedSignature !== signature) {
-        return NextResponse.json({ error: "Invalid cryptographic signature" }, { status: 400 });
-      }
+    if (!verifyRazorpayWebhookSignature(rawBody, signature)) {
+      return NextResponse.json({ error: "Invalid cryptographic signature" }, { status: 400 });
     }
 
     const payload = JSON.parse(rawBody);
 
-    // Event handling
     if (payload.event === "payment.captured") {
-      // Confirm order payment and reserve stock in PostgreSQL
+      const paymentEntity = payload.payload?.payment?.entity;
+      const internalOrderId = paymentEntity?.notes?.internal_order_id as string | undefined;
+
+      if (internalOrderId) {
+        await confirmUpiPayment({
+          orderId: internalOrderId,
+          gatewayPaymentId: paymentEntity?.id,
+          gatewayOrderId: paymentEntity?.order_id,
+          upiApp: paymentEntity?.vpa || "razorpay_upi",
+        });
+      }
+
       return NextResponse.json({ status: "success", event: "payment.captured" });
     }
 
     return NextResponse.json({ received: true });
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : "Webhook processing error";
+    return NextResponse.json({ error: message }, { status: 500 });
   }
 }

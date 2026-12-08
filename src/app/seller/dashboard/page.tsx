@@ -1,8 +1,7 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { useMarketplace } from "@/lib/store";
 import { formatPrice } from "@/lib/utils";
 import {
   ShoppingBag,
@@ -16,14 +15,25 @@ import {
 } from "lucide-react";
 
 export default function SellerDashboardPage() {
-  const { orders } = useMarketplace();
   const [shopStatus, setShopStatus] = useState<"open" | "busy" | "closed">("open");
+  const [metrics, setMetrics] = useState({
+    awaitingSellerCount: 0,
+    activeOrdersCount: 0,
+    deliveredCount: 0,
+    totalSales: 0,
+    pendingPayoutBalance: 0,
+    productCount: 0,
+    lowStockCount: 0,
+  });
 
-  const pendingOrders = orders.filter((o) => ["placed", "waiting_shop_approval"].includes(o.status));
-  const activeOrders = orders.filter((o) => ["accepted", "preparing", "ready_for_pickup", "driver_assigned", "picked_up"].includes(o.status));
-  const completedOrders = orders.filter((o) => o.status === "delivered");
-
-  const totalSales = completedOrders.reduce((sum, o) => sum + o.subtotal_amount, 0);
+  useEffect(() => {
+    fetch("/api/seller/dashboard")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data?.metrics) setMetrics(data.metrics);
+      })
+      .catch(() => {});
+  }, []);
 
   return (
     <div className="space-y-6">
@@ -80,7 +90,7 @@ export default function SellerDashboardPage() {
             <span>Pending Acceptance</span>
             <Clock className="w-4 h-4 text-terracotta" />
           </div>
-          <div className="font-serif font-bold text-3xl text-forest-900">{pendingOrders.length}</div>
+          <div className="font-serif font-bold text-3xl text-forest-900">{metrics.awaitingSellerCount}</div>
           <div className="text-[10px] text-terracotta font-semibold">5-min response timer active</div>
         </div>
 
@@ -89,7 +99,7 @@ export default function SellerDashboardPage() {
             <span>In Preparation / Transit</span>
             <ShoppingBag className="w-4 h-4 text-forest-700" />
           </div>
-          <div className="font-serif font-bold text-3xl text-forest-900">{activeOrders.length}</div>
+          <div className="font-serif font-bold text-3xl text-forest-900">{metrics.activeOrdersCount}</div>
           <div className="text-[10px] text-forest-600">Waiting or assigned to Tum-Tum</div>
         </div>
 
@@ -98,7 +108,7 @@ export default function SellerDashboardPage() {
             <span>Completed Deliveries</span>
             <CheckCircle2 className="w-4 h-4 text-emerald-600" />
           </div>
-          <div className="font-serif font-bold text-3xl text-forest-900">{completedOrders.length}</div>
+          <div className="font-serif font-bold text-3xl text-forest-900">{metrics.deliveredCount}</div>
           <div className="text-[10px] text-emerald-700 font-semibold">100% verified with OTP</div>
         </div>
 
@@ -107,20 +117,22 @@ export default function SellerDashboardPage() {
             <span>Product Revenue</span>
             <IndianRupee className="w-4 h-4 text-muga-600" />
           </div>
-          <div className="font-serif font-bold text-3xl text-forest-900">{formatPrice(totalSales)}</div>
-          <div className="text-[10px] text-forest-600">30-day 0% commission active</div>
+          <div className="font-serif font-bold text-3xl text-forest-900">{formatPrice(metrics.totalSales)}</div>
+          <div className="text-[10px] text-forest-600">
+            Payable balance: {formatPrice(metrics.pendingPayoutBalance)}
+          </div>
         </div>
       </div>
 
       {/* Urgent Orders Alert Box */}
-      {pendingOrders.length > 0 && (
+      {metrics.awaitingSellerCount > 0 && (
         <div className="p-4 rounded-2xl bg-terracotta/10 border border-terracotta/30 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <div className="p-2 rounded-xl bg-terracotta text-white font-bold">
               <AlertTriangle className="w-5 h-5" />
             </div>
             <div>
-              <h4 className="font-bold text-sm text-forest-950">You have {pendingOrders.length} new incoming order(s)!</h4>
+              <h4 className="font-bold text-sm text-forest-950">You have {metrics.awaitingSellerCount} new incoming order(s)!</h4>
               <p className="text-xs text-forest-700">Please review and click Accept within 5 minutes.</p>
             </div>
           </div>
