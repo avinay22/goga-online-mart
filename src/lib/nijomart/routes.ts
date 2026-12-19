@@ -637,6 +637,11 @@ export const routes = [
   ],
   [
     "GET",
+    "/admin/seller-settlements/preview",
+    "AdminBearer"
+  ],
+  [
+    "GET",
     "/admin/driver-settlements",
     "AdminBearer"
   ],

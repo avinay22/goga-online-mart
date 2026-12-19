@@ -1018,6 +1018,12 @@ route('get /driver/dashboard','Read driver details, performance, earnings, payou
 route('get /driver/history','Read trip history without past delivery addresses',driverSession,list(obj({id,kind:str,status:str,assignedAt:maybeTime,completedAt:maybeTime,reason:nullable,bags:n,earned:money})),{query:page});
 route('post /driver/penalties/{id}/explain','Submit an explanation for a proposed penalty',driverSession,ok,{body:acct.explanation});
 
+import {sellerPreviewQuery} from '../src/routes/seller-preview.js';
+route('get /admin/seller-settlements/preview','Preview the latest Tuesday or Friday seller cycle',finance,
+  obj({sellerId:id,cutoff:time,deliveredBy:time,gross:money,held:money,deductions:money,net:money,
+    verified:bool,review:bool,payable:money,carryForward:money,
+    lines:list(obj({shopOrderId:id,shopId:id,orderId:id,gross:money,held:money,deduction:money,unresolved:bool}))}),
+  {query:sellerPreviewQuery,note:'Read only. 10 AM IST cutoff with a two-hour delivery buffer. Gross is after commission. All amounts are paise strings. No transfer or booking.'});
 import {prepareBatch,decision as settlementDecision} from '../src/routes/settlements.js';
 const summary={driverId:id,cutoff:time,due:time,gross:money,deductions:money,net:money};
 route('get /admin/driver-settlements','Review driver earnings and simulated batches',finance,obj({

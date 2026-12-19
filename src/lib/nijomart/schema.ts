@@ -1840,6 +1840,22 @@ head?: never;
 patch?: never;
 trace?: never;
 };
+"/admin/seller-settlements/preview": {
+parameters: {
+query?: never;
+header?: never;
+path?: never;
+cookie?: never;
+};
+get: operations["getAdminSellerSettlementsPreview"];
+put?: never;
+post?: never;
+delete?: never;
+options?: never;
+head?: never;
+patch?: never;
+trace?: never;
+};
 "/admin/driver-settlements": {
 parameters: {
 query?: never;
@@ -7140,6 +7156,53 @@ ok: true;
 403: components["responses"]["Error403"];
 404: components["responses"]["Error404"];
 409: components["responses"]["Error409"];
+429: components["responses"]["Error429"];
+500: components["responses"]["Error500"];
+};
+};
+getAdminSellerSettlementsPreview: {
+parameters: {
+query: {
+sellerId: string;
+};
+header?: never;
+path?: never;
+cookie?: never;
+};
+requestBody?: never;
+responses: {
+200: {
+headers: {
+[name: string]: unknown;
+};
+content: {
+"application/json": {
+sellerId: string;
+cutoff: string;
+deliveredBy: string;
+gross: string;
+held: string;
+deductions: string;
+net: string;
+verified: boolean;
+review: boolean;
+payable: string;
+carryForward: string;
+lines: {
+shopOrderId: string;
+shopId: string;
+orderId: string;
+gross: string;
+held: string;
+deduction: string;
+unresolved: boolean;
+}[];
+};
+};
+};
+400: components["responses"]["Error400"];
+401: components["responses"]["Error401"];
+403: components["responses"]["Error403"];
 429: components["responses"]["Error429"];
 500: components["responses"]["Error500"];
 };
