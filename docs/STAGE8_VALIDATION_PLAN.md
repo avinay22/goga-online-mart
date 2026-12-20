@@ -114,3 +114,37 @@ The actual private server, TLS/access credentials, alerting destination,
 retention/storage budget, provider sandbox configuration, native-device and
 cross-role UI tests remain pending. This plan deliberately makes no changes
 to existing UI, payment or settlement logic.
+
+## Laptop-only monitoring rehearsal (20 December 2026)
+
+Owner decision: keep this stage on the laptop with a ₹0 hosting budget. Do not
+open remote access, purchase a VPS, activate real providers or deploy the
+unreviewed integration branch. Shared staging is deferred, not complete.
+
+After starting the existing private local staging stack, run from the repository
+root:
+
+```powershell
+node scripts/staging/monitor.mjs
+````
+
+This one-shot check confirms the expected Compose project/service IDs, loopback
+API binding, unpublished DB, successful migration job, health endpoint and
+container health, and reports aggregate resource usage and restart counts. No
+raw container logs, env values, customer records, inbox messages or secrets are
+printed. A nonzero exit indicates a health, query or resource-threshold failure;
+inspect the local Docker state before taking any action. The provisional snapshot
+thresholds are memory 95%, DB volume 90% and DB client connections 90%. CPU and
+restart counts are informational: a single snapshot cannot establish a trend.
+For full migration-inventory checks, run preflight.ps1 separately; the monitor
+does not compare migration checksums or verify the app revision.
+
+Validated against the existing laptop-only stack: API + database health,
+loopback/private bindings, successful migration job, zero backend and DB restart
+counts, and all resource thresholds passed. No deployment, migration, real
+provider call or service restart was made. The review branch can run the monitor
+against the primary checkout via its path argument. The local monitoring snapshot
+is not scheduled, does not send alerts, and is not a substitute for production
+monitoring. Retained encrypted off-host backups, tested recovery of representative
+populated data, alerting and shared/private access remain deployment gates. The
+existing disposable backup-restore rehearsal is retained for local testing.
