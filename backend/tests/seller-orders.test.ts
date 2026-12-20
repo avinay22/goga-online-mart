@@ -1125,8 +1125,15 @@ describe('seller order lifecycle (real Postgres)', () => {
     await call(o.id, 'accept');
     const drivers = [await courier(1), await courier(2)];
     await tick();
+    // Both drivers must observe their actual offer before racing to accept it.
+    // Otherwise the first acceptance can remove the second offer during its GET.
+    const offerIds = await Promise.all(drivers.map(async (d) => {
+      const { offers } = await d.work();
+      expect(offers).toHaveLength(1);
+      return offers[0].id;
+    }));
     const results = await Promise.all(
-      drivers.map(async (d) => d.post('offers/' + (await d.work()).offers[0].id + '/accept')),
+      drivers.map((d, i) => d.post('offers/' + offerIds[i] + '/accept')),
     );
     expect(results.map((r) => r.statusCode).sort()).toEqual([200, 409]);
     expect(await one("SELECT id FROM trip_offers WHERE status='lost_race'")).toBeTruthy();
