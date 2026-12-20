@@ -2,8 +2,15 @@ import type { FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
 import { z } from 'zod';
 import { adminGuard } from '../middleware/admin.js';
-import { page } from './admin-reviews.js';
+import { HttpError } from '../errors.js';
+import { auditedChange, page } from './admin-reviews.js';
 import { generateSellerBills } from '../services/seller-bills.js';
+
+const money = z.string().regex(/^[1-9]\d*$/);
+// What the bank or UPI app shows after the transfer.
+export const payBody = z.object({ expectedNet: money, reference: z.string().trim().regex(/^[A-Za-z0-9/_-]{6,40}$/) }).strict();
+export const failBody = z.object({ reason: z.string().trim().min(5).max(250) }).strict();
+const billParams = z.object({ id: z.string().uuid() });
 
 export const billsQuery = page.extend({ status: z.enum(['ready', 'paid', 'failed', 'cancelled']).optional() });
 
@@ -18,7 +25,7 @@ export function registerSellerBills(app: FastifyInstance, pool: Pool, pepper: st
       `SELECT p.id,p.owner_user_id AS "sellerId",
          (SELECT string_agg(sh.name,', ' ORDER BY sh.name) FROM shops sh WHERE sh.seller_user_id=p.owner_user_id) AS "shops",
          p.cutoff_at AS cutoff,p.due_at AS due,p.gross_paise::text AS gross,p.deductions_paise::text AS deductions,
-         p.net_paise::text AS net,p.status,p.utr_ref AS reference,p.paid_at AS "paidAt",
+         p.net_paise::text AS net,p.status,p.utr_ref AS reference,p.paid_at AS "paidAt",p.failure_reason AS "failureReason",
          (SELECT count(*)::int FROM payout_lines l WHERE l.payout_id=p.id) AS lines,
          EXISTS (SELECT 1 FROM payout_accounts a WHERE a.owner_user_id=p.owner_user_id AND a.is_active
            AND a.verified_at IS NOT NULL AND NOT a.demo_driver AND NOT a.demo_failed) AS "destinationVerified",
@@ -36,5 +43,49 @@ export function registerSellerBills(app: FastifyInstance, pool: Pool, pepper: st
       [req.auth!.userId, 'seller_bill_run', result.cutoff.toISOString(), 'admin.seller_bills.run',
         { created: result.bills.length, failed: result.failed }]);
     return { cutoff: result.cutoff.toISOString(), due: result.due.toISOString(), created: result.bills.length, failed: result.failed };
+  });
+  // Finance records a payment only after paying through the bank. Amount, statement and destination
+  // are re-checked under a lock, so two clicks or a changed statement can never pay twice.
+  app.post('/admin/seller-bills/:id/pay', write, async (req) => {
+    const { id } = billParams.parse(req.params);
+    const actor = req.auth!.userId;
+    const body = payBody.parse(req.body);
+    return auditedChange(pool, actor, 'payout', id, 'admin.seller_bill.pay', async (c) => {
+      const bill = (await c.query("SELECT * FROM payouts WHERE id=$1 AND kind='seller' AND NOT simulated FOR UPDATE", [id])).rows[0];
+      if (!bill) throw new HttpError(404, 'Bill not found');
+      if (bill.status === 'paid') {
+        if (bill.utr_ref === body.reference) return { status: 'paid', net: bill.net_paise, reference: bill.utr_ref, repeated: true };
+        throw new HttpError(409, 'This bill is already paid with a different reference.');
+      }
+      if (!['ready', 'failed'].includes(bill.status)) throw new HttpError(409, 'This bill cannot be paid.');
+      const lines = (await c.query('SELECT coalesce(sum(amount_paise),0)::text AS total FROM payout_lines WHERE payout_id=$1', [id])).rows[0];
+      if (body.expectedNet !== bill.net_paise || lines.total !== bill.net_paise)
+        throw new HttpError(409, 'Amount or statement changed. Refresh and review before paying.');
+      const account = (await c.query(
+        `SELECT id FROM payout_accounts WHERE owner_user_id=$1 AND is_active AND verified_at IS NOT NULL
+           AND NOT demo_driver AND NOT demo_failed ORDER BY verified_at DESC LIMIT 1 FOR UPDATE`, [bill.owner_user_id])).rows[0];
+      if (!account) throw new HttpError(409, "Verify the seller's payout account first.");
+      try {
+        await c.query(
+          `UPDATE payouts SET status='paid',utr_ref=$2,paid_by=$3,paid_at=$4,payout_account_id=$5,failure_reason=NULL WHERE id=$1`,
+          [id, body.reference, actor, new Date(clock()), account.id]);
+      } catch (e) {
+        if ((e as { code?: string }).code === '23505') throw new HttpError(409, 'This reference is already recorded on another bill.');
+        throw e;
+      }
+      return { status: 'paid', net: bill.net_paise, reference: body.reference, repeated: false };
+    });
+  });
+  // The bank rejected or could not complete the transfer. The bill stays due and can be paid again.
+  app.post('/admin/seller-bills/:id/fail', write, async (req) => {
+    const { id } = billParams.parse(req.params);
+    const body = failBody.parse(req.body);
+    return auditedChange(pool, req.auth!.userId, 'payout', id, 'admin.seller_bill.fail', async (c) => {
+      const bill = (await c.query("SELECT status,net_paise FROM payouts WHERE id=$1 AND kind='seller' AND NOT simulated FOR UPDATE", [id])).rows[0];
+      if (!bill) throw new HttpError(404, 'Bill not found');
+      if (bill.status !== 'ready') throw new HttpError(409, 'Only an unpaid bill can be marked failed.');
+      await c.query("UPDATE payouts SET status='failed',failure_reason=$2 WHERE id=$1", [id, body.reason]);
+      return { status: 'failed', net: bill.net_paise, reason: body.reason };
+    });
   });
 }

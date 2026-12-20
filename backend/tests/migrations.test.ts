@@ -34,7 +34,7 @@ describe('Migrations and V1/V2 schema integrity (real Postgres)', () => {
     ).toBe('nijomart_test');
   });
 
-  it('applies migrations 1 to 24 and 30 to 31 on a fresh DB, verifies 64 public tables, and passes all SQL test suites', async () => {
+  it('applies migrations 1 to 24 and 30 to 32 on a fresh DB, verifies 64 public tables, and passes all SQL test suites', async () => {
     db = await createScratchDatabase(false);
 
     const firstRun = await runMigrations(db.pool, MIGRATIONS_DIR);
@@ -65,6 +65,7 @@ describe('Migrations and V1/V2 schema integrity (real Postgres)', () => {
       '20261219_000024_dispatch_pair_cap.sql',
       '20261219_000030_seller_bill_schedule.sql',
       '20261219_000031_seller_bills.sql',
+      '20261219_000032_seller_payment_reference.sql',
     ]);
     expect(firstRun.skipped).toEqual([]);
 
@@ -98,6 +99,7 @@ describe('Migrations and V1/V2 schema integrity (real Postgres)', () => {
       '20261219_000024_dispatch_pair_cap.sql',
       '20261219_000030_seller_bill_schedule.sql',
       '20261219_000031_seller_bills.sql',
+      '20261219_000032_seller_payment_reference.sql',
     ]);
 
     // 45 V1 tables + email_tokens + 6 from migration 4 + shop_fines + 3 admin tables + 5 account tables + delivery_returns + driver_problem_reports + seller_bill_runs = 64 public domain tables (plus schema_migrations with RLS enabled)

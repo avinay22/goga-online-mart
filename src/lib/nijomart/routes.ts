@@ -647,6 +647,16 @@ export const routes = [
   ],
   [
     "POST",
+    "/admin/seller-bills/{id}/pay",
+    "AdminBearer"
+  ],
+  [
+    "POST",
+    "/admin/seller-bills/{id}/fail",
+    "AdminBearer"
+  ],
+  [
+    "POST",
     "/admin/seller-bills/run",
     "AdminBearer"
   ],

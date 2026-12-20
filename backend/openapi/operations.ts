@@ -1026,11 +1026,16 @@ route('get /admin/seller-settlements/preview','Preview the latest closed seller 
     verified:bool,review:bool,payable:money,carryForward:money,
     lines:list(obj({shopOrderId:id,shopId:id,orderId:id,gross:money,held:money,deduction:money,unresolved:bool}))}),
   {query:sellerPreviewQuery,note:'Read only. Bills close Friday 13:00 IST (due Saturday 10:00) and Tuesday 19:00 IST (due Wednesday 19:00). Orders delivered in the last two hours wait for the next bill. Gross is after commission. All amounts are paise strings. No transfer or booking.'});
-import {billsQuery} from '../src/routes/seller-bills.js';
+import {billsQuery,payBody,failBody} from '../src/routes/seller-bills.js';
 const sellerBill=obj({id,sellerId:id,shops:nullable,cutoff:time,due:time,gross:money,deductions:money,net:money,status:payoutStatus,
-  reference:nullable,paidAt:maybeTime,lines:n,destinationVerified:bool,overdue:bool});
+  reference:nullable,paidAt:maybeTime,failureReason:nullable,lines:n,destinationVerified:bool,overdue:bool});
 route('get /admin/seller-bills','List seller bills, overdue first',finance,obj({now:time,bills:list(sellerBill)}),
   {query:billsQuery,note:'A bill closes Friday 13:00 IST (due Saturday 10:00) or Tuesday 19:00 IST (due Wednesday 19:00). Overdue has no fee. All amounts are paise strings.'});
+route('post /admin/seller-bills/{id}/pay','Record a bank payment for a seller bill, once',finance,
+  obj({status:z.literal('paid'),net:money,reference:str,repeated:bool}),{body:payBody,errors:[404,409],example:{expectedNet:'100',reference:'UTR123456789'},
+  note:'Fresh verification required. Pay through the bank first. The amount must match the bill, the seller needs a verified payout account, and a reference can be used only once. Repeating the same reference is safe.'});
+route('post /admin/seller-bills/{id}/fail','Mark an unpaid bill as failed; it stays due and can be paid again',finance,
+  obj({status:z.literal('failed'),net:money,reason:str}),{body:failBody,errors:[404,409],note:'Fresh verification required.'});
 route('post /admin/seller-bills/run','Create bills for the latest closed cut-off; repeating it creates nothing twice',finance,
   obj({cutoff:time,due:time,created:n,failed:n}),{note:'Fresh verification required. The scheduler does this automatically; this is for catching up.'});
 import {prepareBatch,decision as settlementDecision} from '../src/routes/settlements.js';
