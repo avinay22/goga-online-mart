@@ -82,6 +82,7 @@ route(
   obj({ expiresInSeconds: n, resendAfterSeconds: n, codeDigits: n }),
   {
     body: auth.requestOtpBodySchema,
+    errors: [403, 503],
     note: 'Use an Indian mobile number. The default purpose is signup.',
   },
 );
@@ -105,6 +106,7 @@ route('put /driver/availability', 'Go online or refresh a current GPS fix', driv
 route('delete /driver/availability', 'Stop sharing location from this device', driverSession, obj({ online: bool }));
 route('post /driver/register', 'Apply as a driver after phone verification', device, ok, {
   body: driver.registerBodySchema,
+  errors: [403],
   note: 'Use 8–128 characters with uppercase, lowercase, a digit and a special character. Exclude your phone digits. Verify your email after registration.',
 });
 route('post /driver/email/verify', 'Confirm the email link', guest, ok, {

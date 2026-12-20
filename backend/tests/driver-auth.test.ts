@@ -413,6 +413,17 @@ describe('Driver registration and credential auth (real Postgres)', () => {
     expect(expired.statusCode).toBe(401);
   });
 
+  it('does not expose another email registration to a caller with an existing driver profile', async () => {
+    const caller = await createUser({ phone: '+919876543226', driverStatus: 'pending' });
+    const holder = await createUser({ phone: '+919876543227', email: 'verified-existing@example.test', emailVerified: true });
+    const known = await register(caller, holder.email);
+    const unknown = await register(caller, 'unregistered@example.test');
+    expect(known.statusCode).toBe(409);
+    expect(unknown.statusCode).toBe(known.statusCode);
+    expect(unknown.json()).toEqual(known.json());
+    expect(email.sent).toHaveLength(0);
+  });
+
   it('displaces an unverified email holder but preserves a verified holder', async () => {
     const verifiedHolder = await createUser({
       phone: '+919876543213',

@@ -5,6 +5,7 @@ import { buildApp } from './app.js';
 import { loadEnv } from './config/env.js';
 import { createPool } from './db/pool.js';
 import { configuredGateway } from './services/payment-provider.js';
+import { configuredMessaging } from './services/messaging-providers.js';
 import { PaymentService } from './services/payments.js';
 import { RefundService } from './services/refunds.js';
 import { SettingsService } from './services/settings.js';
@@ -13,8 +14,8 @@ import { runSellerBills } from './services/seller-bills.js';
 async function main(): Promise<void> {
   const env = loadEnv();
   const pool = createPool(env.DATABASE_URL);
-  if (env.NODE_ENV === 'production' && env.ALLOW_MOCK_MESSAGING)
-    console.warn('WARNING: production is running with mock SMS and email. One-time codes will not be delivered to users.');
+  if (env.LOCAL_STAGING_AUTH)
+    console.warn('WARNING: local synthetic staging inbox enabled; external messaging is disabled.');
 
   const paymentGateway = configuredGateway(env);
 
@@ -23,6 +24,7 @@ async function main(): Promise<void> {
     ? (await import(new URL('../openapi/ui.ts', import.meta.url).href)).registerDocumentation
     : undefined;
   const app = await buildApp({
+    ...configuredMessaging(env),
     registerDocumentation,
     adminTotpKey: env.ADMIN_TOTP_KEY,
     googleRoutesApiKey: env.GOOGLE_ROUTES_API_KEY,

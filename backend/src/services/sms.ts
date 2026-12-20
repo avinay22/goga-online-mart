@@ -2,6 +2,7 @@
  * Abstraction over SMS delivery providers so no provider key or SDK is coupled to auth logic.
  */
 export interface SmsSender {
+  validateRecipient?(phone: string): void;
   sendOtp(phone: string, code: string): Promise<void>;
 }
 

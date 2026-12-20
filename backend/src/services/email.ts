@@ -1,6 +1,7 @@
 export type EmailPurpose = 'verify_email' | 'reset_password';
 
 export interface EmailSender {
+  validateRecipient?(to: string): void;
   sendEmail(to: string, purpose: EmailPurpose, link: string): Promise<void>;
 }
 
