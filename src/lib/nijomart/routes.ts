@@ -322,6 +322,21 @@ export const routes = [
   ],
   [
     "GET",
+    "/customer/orders/{id}/claims",
+    "DeviceBearer"
+  ],
+  [
+    "POST",
+    "/customer/orders/{id}/claims",
+    "DeviceBearer"
+  ],
+  [
+    "GET",
+    "/admin/issues/{id}/evidence",
+    "AdminBearer"
+  ],
+  [
+    "GET",
     "/admin/issues",
     "AdminBearer"
   ],

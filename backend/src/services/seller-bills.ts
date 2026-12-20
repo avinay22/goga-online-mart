@@ -8,6 +8,10 @@ const planSql = `
 WITH sales AS (
   SELECT s.id,s.order_id,sh.name AS shop_name,s.seller_payable_paise AS original,
     o.customer_id,o.payment_status,d.delivered_at,
+    (EXISTS(SELECT 1 FROM refunds r WHERE r.order_id=o.id AND r.issue_report_id IS NOT NULL AND r.status='completed')
+      AND NOT EXISTS(SELECT 1 FROM refunds r JOIN payments p ON p.id=r.payment_id
+        WHERE r.order_id=o.id AND p.purpose='order' AND r.status='completed'
+          AND r.issue_report_id IS NULL AND r.reason NOT IN ('shop_rejected','other'))) AS structured_full_refund,
     coalesce((SELECT sum(greatest(l.amount_paise,0)) FROM payout_lines l
       JOIN payouts p ON p.id=l.payout_id AND p.kind='seller'
       WHERE l.ref_type='shop_order' AND l.ref_id=s.id),0)::bigint AS issued
@@ -19,7 +23,7 @@ WITH sales AS (
 -- Attribution must identify an actual shop order on this parent order. Conflicting
 -- item/shop references and order-wide claims are deliberately not guessed.
 claims AS (
-  SELECT i.id,i.order_id,i.order_item_id,i.status,i.created_at,
+  SELECT i.id,i.order_id,i.order_item_id,i.status,i.created_at,i.claim_kind,
     coalesce(i.refund_paise,oi.line_total_paise) AS amount,
     target.id AS target,
     (target.id IS NOT NULL AND target.order_id=i.order_id
@@ -31,7 +35,7 @@ claims AS (
   WHERE i.status='open' OR (i.status IN ('approved','resolved') AND i.bearer='seller')
 ),
 refunds_scoped AS (
-  SELECT r.id,r.order_id,r.order_item_id,r.status,r.created_at,r.amount_paise AS amount,
+  SELECT r.id,r.order_id,r.order_item_id,r.status,r.created_at,r.amount_paise AS amount,r.issue_report_id,
     target.id AS target,
     (target.id IS NOT NULL AND target.order_id=r.order_id
       AND (r.order_item_id IS NULL OR oi.id IS NOT NULL)
@@ -41,18 +45,19 @@ refunds_scoped AS (
   LEFT JOIN shop_orders target ON target.id=coalesce(oi.shop_order_id,r.shop_order_id)
   WHERE r.bearer='seller' AND r.status<>'rejected'
 ),
--- Without an issue->refund foreign key, only an unambiguous, exact amount and
--- scope match to a later refund can replace an approved claim reserve. Otherwise
--- keep both potential liabilities reserved, capped at the remaining sale balance.
+-- Structured claims use the exact linked refund; legacy claims retain conservative matching.
 claim_reserves AS (
   SELECT i.* FROM claims i
-  WHERE NOT (i.valid AND i.status IN ('approved','resolved') AND i.amount IS NOT NULL
-    AND (SELECT count(*) FROM claims c WHERE c.valid AND c.target=i.target
-      AND c.status IN ('approved','resolved') AND c.order_item_id IS NOT DISTINCT FROM i.order_item_id
-      AND c.amount=i.amount)=1
-    AND (SELECT count(*) FROM refunds_scoped r WHERE r.valid AND r.target=i.target
-      AND r.order_item_id IS NOT DISTINCT FROM i.order_item_id AND r.amount=i.amount
-      AND r.created_at>=i.created_at)=1)
+  WHERE NOT (i.valid AND i.status IN ('approved','resolved') AND i.amount IS NOT NULL AND (
+    (i.claim_kind IS NOT NULL AND EXISTS(SELECT 1 FROM refunds_scoped r WHERE r.issue_report_id=i.id
+      AND r.valid AND r.target=i.target AND r.order_item_id=i.order_item_id AND r.amount=i.amount))
+    OR (i.claim_kind IS NULL
+      AND (SELECT count(*) FROM claims c WHERE c.valid AND c.claim_kind IS NULL AND c.target=i.target
+        AND c.status IN ('approved','resolved') AND c.order_item_id IS NOT DISTINCT FROM i.order_item_id
+        AND c.amount=i.amount)=1
+      AND (SELECT count(*) FROM refunds_scoped r WHERE r.valid AND r.issue_report_id IS NULL AND r.target=i.target
+        AND r.order_item_id IS NOT DISTINCT FROM i.order_item_id AND r.amount=i.amount
+        AND r.created_at>=i.created_at)=1)))
 ),
 balances AS (
   SELECT s.*,
@@ -67,10 +72,11 @@ balances AS (
 ),
 amounts AS (
   SELECT b.*,
-    -- A fully refunded order must never produce new positive seller earnings.
-    -- If a previous partial gross was issued, allow its remaining gross only
-    -- as an offset to the explicitly attributed completed refund deduction.
-    CASE WHEN payment_status='refunded'
+    -- Legacy fully-refunded orders do not create new positive earnings. For linked
+    -- completed customer claims, the explicitly recorded bearer decides the seller
+    -- deduction: a platform-funded refund must not wipe out seller entitlement.
+    -- A legacy issued partial gross may offset an attributable completed deduction.
+    CASE WHEN payment_status='refunded' AND NOT structured_full_refund
       THEN CASE WHEN issued>0 THEN least(remaining,completed_due) ELSE 0 END
       ELSE remaining END AS amount
   FROM balances b

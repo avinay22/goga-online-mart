@@ -4,6 +4,12 @@ import type { PaymentGateway } from './gateway.js';
 import { postLedger } from './ledger.js';
 import { releaseOrderStock } from './stock.js';
 
+// Only an explicitly linked, approved, scope/amount-matched claim may reach the gateway.
+const claimRefund = `(r.reason IN ('missing_item','damaged') AND r.issue_report_id IS NOT NULL AND EXISTS (
+  SELECT 1 FROM issue_reports i WHERE i.id=r.issue_report_id AND i.status='approved'
+    AND i.claim_kind=r.reason::text AND i.order_id=r.order_id AND i.shop_order_id=r.shop_order_id
+    AND i.order_item_id=r.order_item_id AND i.refund_paise=r.amount_paise
+    AND r.bearer=CASE WHEN i.bearer='driver' THEN 'platform'::cost_bearer ELSE i.bearer END))`;
 interface OrderRow {
   id: string;
   status: string;
@@ -135,7 +141,7 @@ export class RefundService {
     const r=(await client.query(`SELECT r.*,coalesce(r.request_key,r.id) key,p.gateway_order_id,p.gateway_payment_id
       FROM refunds r JOIN payments p ON p.id=r.payment_id AND p.order_id=r.order_id
       WHERE r.id=$1 AND r.status='failed' AND p.status='captured' AND p.gateway=$2
-      AND r.reason IN ('customer_cancel','other','shop_rejected','failed_delivery')
+      AND (r.reason IN ('customer_cancel','other','shop_rejected','failed_delivery') OR ${claimRefund})
       AND p.amount_paise >= (SELECT sum(amount_paise) FROM refunds WHERE payment_id=p.id)
       FOR UPDATE OF p,r`,[id,gateway.name])).rows[0];
     if(!r) throw new HttpError(409,'No eligible failed refund');
@@ -155,7 +161,7 @@ export class RefundService {
       `SELECT coalesce(r.request_key,r.id) request_key,r."id", r."order_id", r."payment_id", r."amount_paise",
               p."gateway_order_id", p."gateway_payment_id"
        FROM "refunds" r JOIN "payments" p ON p."id" = r."payment_id"
-       WHERE r."status" IN ('requested','processing') AND r."reason" IN ('customer_cancel','other','shop_rejected','failed_delivery')
+       WHERE r."status" IN ('requested','processing') AND (r."reason" IN ('customer_cancel','other','shop_rejected','failed_delivery') OR ${claimRefund})
          AND p."gateway" = $1 AND ($2::uuid IS NULL OR r."order_id" = $2::uuid)
        ORDER BY r."updated_at" LIMIT 100`,
       [gateway.name, orderId ?? null],
@@ -172,8 +178,9 @@ export class RefundService {
   private async send(gateway: PaymentGateway, refund: RefundRow): Promise<void> {
     // Saved before calling out, so a crash leaves a visible "processing" refund.
     const claimed=await this.pool.query(
-      `UPDATE refunds SET status='processing' WHERE id=$1 AND status IN ('requested','processing')
-         AND coalesce(request_key,id)=$2`, [refund.id,refund.request_key]);
+      `UPDATE refunds r SET status='processing' WHERE id=$1 AND status IN ('requested','processing')
+         AND coalesce(request_key,id)=$2
+         AND (r.reason IN ('customer_cancel','other','shop_rejected','failed_delivery') OR ${claimRefund})`, [refund.id,refund.request_key]);
     if(!claimed.rowCount)return;
     const amountPaise = Number(refund.amount_paise);
     const result = await gateway.refund({
@@ -218,6 +225,13 @@ export class RefundService {
           SELECT 1 FROM refunds WHERE id=$2 AND reason IN ('shop_rejected','failed_delivery'))`,
         [refund.order_id, refund.id],
       );
+      // Resolve a linked claim only when the provider confirms completion. Failed/pending
+      // refunds keep the approved claim and reserve visible for reconciliation.
+      const claim=(await client.query(`UPDATE issue_reports i SET status='resolved' FROM refunds r
+        WHERE r.id=$1 AND r.issue_report_id=i.id AND i.status='approved' RETURNING i.id`,[refund.id])).rows[0];
+      if(claim) await client.query(`UPDATE orders SET payment_status=CASE WHEN
+        (SELECT status FROM payments WHERE id=$2)='refunded' THEN 'refunded'::payment_status
+        ELSE 'partially_refunded'::payment_status END WHERE id=$1`,[refund.order_id,refund.payment_id]);
       // An extra payment refunded on a live order leaves that order "paid".
       if (orderRes.rows[0]!.status === 'cancelled') {
         await client.query(

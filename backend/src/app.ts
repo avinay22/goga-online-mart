@@ -7,6 +7,7 @@ import {registerTrips} from './routes/trips.js';
 import { registerAvailability } from './routes/availability.js';
 import { registerReporting } from './routes/admin-reporting.js';
 import { registerReviews } from './routes/admin-reviews.js';
+import { registerClaims } from './routes/claims.js';
 import { registerDashboard } from './routes/admin-dashboard.js';
 import { registerAdminAuth } from './routes/admin-auth.js';
 import { registerSellerOrders } from './routes/seller-orders.js';
@@ -87,6 +88,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
           'req.body.code',
           'req.body.password',
           'req.body.pin',
+          'req.body.image',
         ],
         censor: '[REDACTED]',
       },
@@ -181,6 +183,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   registerTrips(app,options.pool,options.authTokenPepper,nowFn,options.otpPepper);
   registerAccounts(app,options.pool,options.authTokenPepper,nowFn,options.paymentGateway?.name === "mock" && process.env.NODE_ENV !== "production");
   registerReviews(app, options.pool, options.authTokenPepper, nowFn);
+  registerClaims(app, options.pool, options.authTokenPepper, nowFn);
   registerSellerPreview(app, options.pool, options.authTokenPepper, nowFn);
   registerSellerBills(app, options.pool, options.authTokenPepper, nowFn);
   registerSellerStatements(app, options.pool, options.authTokenPepper, nowFn);

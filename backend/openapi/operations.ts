@@ -13,6 +13,7 @@ import { quoteBodySchema } from '../src/routes/quotes.js';
 import { keySchema, orderBodySchema } from '../src/routes/orders.js';
 import * as admin from '../src/routes/admin-auth.js';
 import { page, issue, reason } from '../src/routes/admin-reviews.js';
+import { claimBody, claimKind } from '../src/services/claims.js';
 import { change, editable, deliveryRule, ruleChange, capacityChange, fleetType } from '../src/routes/admin-reporting.js';
 
 const str = z.string(),
@@ -775,6 +776,16 @@ route(
   { query: page.extend({ status: driverStatus.default('pending') }) },
 );
 const issueStatus = z.enum(['open', 'approved', 'rejected', 'resolved']);
+route('get /customer/orders/{id}/claims','Read own item claim eligibility and refund status',device,obj({
+  orderId:id,reportUntil:maybeTime,items:list(obj({id,shopOrderId:id,name:str,quantity:n,unitPricePaise:money,perishable:bool,canClaim:bool})),
+  claims:list(obj({id,itemId:id,kind:claimKind,quantity:n,description:str,status:issueStatus,bearer:nullable,amountPaise:money,
+    approvedQuantity:n.nullable(),createdAt:time,decisionDueAt:time,refundId:id.nullable(),refundStatus:nullable,refundBearer:nullable})),
+}),{errors:[404],note:'Only the order owner. Claim eligibility expires at the configured report window. Amounts are paise strings.'});
+route('post /customer/orders/{id}/claims','Report a missing or damaged delivered item with photo evidence',device,
+  obj({id,status:z.literal('open'),amountPaise:money,decisionDueAt:time}),{body:claimBody,created:true,errors:[404,409],
+  note:'Submit one claim per delivered item line. The server computes the amount from purchased unit price and claimed quantity. JPEG base64 maximum 150 KB. No refund is sent until review.'});
+route('get /admin/issues/{id}/evidence','Read protected claim photo',support,obj({image:str}),
+  {errors:[404],note:'Private JPEG base64; access is audited. No public storage URL.'});
 route(
   'get /admin/issues',
   'List reported problems',
@@ -792,6 +803,15 @@ route(
         has_photo: bool,
         created_at: time,
         decided_at: maybeTime,
+        claim_kind: claimKind.nullable(),
+        claim_qty: n.nullable(),
+        approved_qty: n.nullable(),
+        refund_paise: money.nullable(),
+        decision_due_at: maybeTime,
+        overdue: bool,
+        refund_id: id.nullable(),
+        refund_status: nullable,
+        refund_bearer: nullable,
       }),
     ),
   }),
@@ -801,11 +821,11 @@ route(
   'post /admin/issues/{id}/decision',
   'Record responsibility for an issue',
   fresh,
-  obj({ id, status: str, reason: str, bearer: str.optional() }),
+  obj({ id, status: str, reason: str, bearer: str.optional(), approvedQuantity:n.optional(), refundId:id.optional(), amountPaise:money.optional(), refundBearer:str.optional(),platformFundsDriverFault:z.literal(true).optional() }),
   {
     body: issue,
     output: { id: demoId, status: 'approved', reason: 'Verified incident', bearer: 'seller' },
-    note: 'Approval requires bearer. Rejection omits it. No automatic refund.',
+    note: 'Fresh Super Admin verification. Structured item claims queue exactly one refund after approval, with optional partial approvedQuantity. Driver fault requires explicit platform funding confirmation (no automatic driver deductions). Legacy operational reports remain decision-only. Rejection queues no refund.',
   },
 );
 route(

@@ -944,6 +944,38 @@ head?: never;
 patch?: never;
 trace?: never;
 };
+"/customer/orders/{id}/claims": {
+parameters: {
+query?: never;
+header?: never;
+path?: never;
+cookie?: never;
+};
+get: operations["getCustomerOrdersByIdClaims"];
+put?: never;
+post: operations["postCustomerOrdersByIdClaims"];
+delete?: never;
+options?: never;
+head?: never;
+patch?: never;
+trace?: never;
+};
+"/admin/issues/{id}/evidence": {
+parameters: {
+query?: never;
+header?: never;
+path?: never;
+cookie?: never;
+};
+get: operations["getAdminIssuesByIdEvidence"];
+put?: never;
+post?: never;
+delete?: never;
+options?: never;
+head?: never;
+patch?: never;
+trace?: never;
+};
 "/admin/issues": {
 parameters: {
 query?: never;
@@ -4990,6 +5022,133 @@ verified_documents: string[];
 500: components["responses"]["Error500"];
 };
 };
+getCustomerOrdersByIdClaims: {
+parameters: {
+query?: never;
+header?: never;
+path: {
+id: string;
+};
+cookie?: never;
+};
+requestBody?: never;
+responses: {
+200: {
+headers: {
+[name: string]: unknown;
+};
+content: {
+"application/json": {
+orderId: string;
+reportUntil: string | null;
+items: {
+id: string;
+shopOrderId: string;
+name: string;
+quantity: number;
+unitPricePaise: string;
+perishable: boolean;
+canClaim: boolean;
+}[];
+claims: {
+id: string;
+itemId: string;
+kind: "missing_item" | "damaged";
+quantity: number;
+description: string;
+status: "open" | "approved" | "rejected" | "resolved";
+bearer: string | null;
+amountPaise: string;
+approvedQuantity: number | null;
+createdAt: string;
+decisionDueAt: string;
+refundId: string | null;
+refundStatus: string | null;
+refundBearer: string | null;
+}[];
+};
+};
+};
+400: components["responses"]["Error400"];
+401: components["responses"]["Error401"];
+403: components["responses"]["Error403"];
+404: components["responses"]["Error404"];
+429: components["responses"]["Error429"];
+500: components["responses"]["Error500"];
+};
+};
+postCustomerOrdersByIdClaims: {
+parameters: {
+query?: never;
+header?: never;
+path: {
+id: string;
+};
+cookie?: never;
+};
+requestBody: {
+content: {
+"application/json": {
+itemId: string;
+kind: "missing_item" | "damaged";
+quantity: number;
+description: string;
+image: string;
+};
+};
+};
+responses: {
+201: {
+headers: {
+[name: string]: unknown;
+};
+content: {
+"application/json": {
+id: string;
+status: "open";
+amountPaise: string;
+decisionDueAt: string;
+};
+};
+};
+400: components["responses"]["Error400"];
+401: components["responses"]["Error401"];
+403: components["responses"]["Error403"];
+404: components["responses"]["Error404"];
+409: components["responses"]["Error409"];
+429: components["responses"]["Error429"];
+500: components["responses"]["Error500"];
+};
+};
+getAdminIssuesByIdEvidence: {
+parameters: {
+query?: never;
+header?: never;
+path: {
+id: string;
+};
+cookie?: never;
+};
+requestBody?: never;
+responses: {
+200: {
+headers: {
+[name: string]: unknown;
+};
+content: {
+"application/json": {
+image: string;
+};
+};
+};
+400: components["responses"]["Error400"];
+401: components["responses"]["Error401"];
+403: components["responses"]["Error403"];
+404: components["responses"]["Error404"];
+429: components["responses"]["Error429"];
+500: components["responses"]["Error500"];
+};
+};
 getAdminIssues: {
 parameters: {
 query?: {
@@ -5020,6 +5179,15 @@ bearer: string | null;
 has_photo: boolean;
 created_at: string;
 decided_at: string | null;
+claim_kind: ("missing_item" | "damaged") | null;
+claim_qty: number | null;
+approved_qty: number | null;
+refund_paise: string | null;
+decision_due_at: string | null;
+overdue: boolean;
+refund_id: string | null;
+refund_status: string | null;
+refund_bearer: string | null;
 }[];
 };
 };
@@ -5046,6 +5214,8 @@ content: {
 status: "approved";
 bearer: "seller" | "driver" | "platform";
 reason: string;
+approvedQuantity?: number;
+platformFundsDriverFault?: true;
 } | {
 status: "rejected";
 reason: string;
@@ -5063,6 +5233,11 @@ id: string;
 status: string;
 reason: string;
 bearer?: string;
+approvedQuantity?: number;
+refundId?: string;
+amountPaise?: string;
+refundBearer?: string;
+platformFundsDriverFault?: true;
 };
 };
 };
