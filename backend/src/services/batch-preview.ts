@@ -13,8 +13,10 @@ const order = z.object({
 });
 const positive = z.number().int().positive().safe();
 const config = z.object({
-  // A larger legacy ceiling must never expand the pilot beyond two.
-  maxOrders: positive.transform(value => Math.min(value, 2)), bagMinutes: positive, detourMinutes: z.number().int().nonnegative(),
+  // Stricter settings apply, but larger legacy values cannot widen pilot limits.
+  maxOrders: positive.transform(value => Math.min(value, 2)),
+  bagMinutes: positive.transform(value => Math.min(value, 45)),
+  detourMinutes: z.number().int().nonnegative().transform(value => Math.min(value, 10)),
   distanceFactor: z.number().finite().min(1), speedKmh: z.number().finite().positive(),
   maxMeters: positive.nullable(), capacity: positive, occupied: z.number().int().nonnegative(),
   maxLoadG: positive, occupiedG: z.number().int().nonnegative().safe(),
