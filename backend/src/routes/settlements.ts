@@ -30,11 +30,22 @@ const cycle = `WITH policy AS (SELECT timezone('Asia/Kolkata',$1::timestamptz) A
 const candidates = `SELECT driver_id AS "driverId",cutoff,due,count(*)::int AS count,
  coalesce(sum(amount_paise) FILTER(WHERE amount_paise>0),0)::text gross,
  -coalesce(sum(amount_paise) FILTER(WHERE amount_paise<0),0) AS deductions,
- sum(amount_paise)::text net,md5(string_agg(e.id::text||'/'||e.amount_paise::text,',' ORDER BY e.id)) fingerprint
+ sum(amount_paise)::text net,md5(string_agg(e.id::text||'/'||e.amount_paise::text,',' ORDER BY e.id)) fingerprint,
+ EXISTS(SELECT 1 FROM payout_accounts a WHERE a.owner_user_id=e.driver_id AND a.demo_driver AND a.is_active
+   AND NOT a.demo_failed AND a.verified_at IS NOT NULL AND a.verified_at<=$1) AS "destinationVerified"
  FROM driver_earnings e CROSS JOIN period
  WHERE e.created_at<=cutoff AND e.payout_id IS NULL
  AND NOT EXISTS(SELECT 1 FROM payouts p WHERE p.simulated AND p.owner_user_id=e.driver_id AND p.cutoff_at=cutoff)
  AND ($2::uuid IS NULL OR driver_id=$2) GROUP BY driver_id,cutoff,due ORDER BY driver_id`;
+
+async function requireVerifiedDestination(c: PoolClient, driverId: string, now: Date) {
+  // Simulation accepts only a current, explicitly verified fictional destination.
+  // Do not grant the old initial-profile exception.
+  const dest = (await c.query(
+    "SELECT id FROM payout_accounts WHERE owner_user_id=$1 AND demo_driver AND is_active AND NOT demo_failed AND verified_at IS NOT NULL AND verified_at<=$2 FOR UPDATE",
+    [driverId, now])).rows[0];
+  if (!dest) throw new HttpError(409, 'Verify the simulated payout destination first.');
+}
 
 async function post(c: PoolClient, id: string, actor: string, net: string, paid: boolean) {
   const kind = paid ? 'sim_driver_paid' : 'sim_driver_due';
@@ -78,12 +89,16 @@ export function registerSettlements(
       await pool.query(
         `SELECT id,owner_user_id AS "driverId",cutoff_at AS cutoff,due_at AS due,
  gross_paise gross,deductions_paise deductions,net_paise net,status,utr_ref AS reference,
- failure_reason AS reason,paid_at AS "paidAt",status<>'paid' AND due_at<=$1 AS overdue
+ failure_reason AS reason,paid_at AS "paidAt",status<>'paid' AND due_at<=$1 AS overdue,
+ EXISTS(SELECT 1 FROM payout_accounts a WHERE a.owner_user_id=payouts.owner_user_id AND a.demo_driver AND a.is_active
+   AND NOT a.demo_failed AND a.verified_at IS NOT NULL AND a.verified_at<=$1) AS "destinationVerified"
  FROM payouts WHERE simulated ORDER BY (status='paid'),cutoff_at DESC,id`,
         [now],
       )
     ).rows;
-    return { enabled, now, pending, batches };
+    return { enabled, now,
+      pending: pending.map(p=>({...p, payable: enabled && p.destinationVerified && BigInt(p.net)>0n})),
+      batches: batches.map(b=>({...b, payable: enabled && b.destinationVerified && b.status==='ready' && BigInt(b.net)>0n})) };
   });
   app.post('/admin/driver-settlements', write, async (req) => {
     requireMock();
@@ -95,6 +110,7 @@ export function registerSettlements(
       await c.query('SELECT user_id FROM driver_profiles WHERE user_id=$1 FOR UPDATE', [
         b.driverId,
       ]);
+      await requireVerifiedDestination(c, b.driverId, now);
       const args = [now, b.driverId];
       const rows = await c.query(
         cycle +
@@ -138,11 +154,8 @@ export function registerSettlements(
       const status = b.action === 'pay' ? 'paid' : b.action === 'fail' ? 'failed' : 'ready';
       const reason = b.action === 'fail' ? b.reason : null;
       if (b.action === 'pay') {
-        // Existing, pre-onboarding demo fixtures can still exercise the settlement simulator.
-        const driver=(await c.query('SELECT review_state FROM driver_profiles WHERE user_id=$1 FOR UPDATE',[p.owner_user_id])).rows[0];
-        const dest=(await c.query('SELECT verified_at FROM payout_accounts WHERE owner_user_id=$1 AND demo_driver AND is_active FOR UPDATE',[p.owner_user_id])).rows[0];
-        if((driver.review_state!=='initial'||dest)&&!dest?.verified_at)
-          throw new HttpError(409,'Verify the simulated payout destination first.');
+        await c.query('SELECT user_id FROM driver_profiles WHERE user_id=$1 FOR UPDATE',[p.owner_user_id]);
+        await requireVerifiedDestination(c, p.owner_user_id, new Date(clock()));
         const lines = await c.query(
           `SELECT l.amount_paise FROM payout_lines l JOIN driver_earnings e ON e.id=l.ref_id AND e.payout_id=l.payout_id
  WHERE l.payout_id=$1 AND l.ref_type='driver_earning' AND e.driver_id=$2 AND e.amount_paise=l.amount_paise FOR UPDATE OF l,e`,

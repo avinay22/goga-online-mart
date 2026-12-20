@@ -1024,8 +1024,8 @@ import {sellerPreviewQuery} from '../src/routes/seller-preview.js';
 const tally=obj({count:n,amount:money});
 const nextBill=obj({sellerId:id,now:time,cutoff:time,due:time,deliveredBy:time,destinationVerified:bool,billable:tally,waiting:tally,
   held:tally,deductions:tally,net:money,willBill:bool,
-  orders:list(obj({id,orderId:id,shopName:str,amount:money,deliveredAt:time,status:z.enum(['billable','waiting','held'])}))});
-const nextBillNote='Read only. Shows the next bill: Friday 13:00 IST (due Saturday 10:00) or Tuesday 19:00 IST (due Wednesday 19:00). billable = delivered before the two-hour claim window of that cut-off; waiting = inside it; held = a complaint or seller-borne refund is unfinished, so the whole order moves to a later bill. A total that is not positive makes no bill and rolls forward. Amounts are paise strings.';
+  orders:list(obj({id,orderId:id,shopName:str,amount:money,deliveredAt:time,billableAmount:money,heldAmount:money,waitingAmount:money,status:z.enum(['billable','waiting','held','partially_held'])}))});
+const nextBillNote='Read only. Shows the next bill: Friday 13:00 IST (due Saturday 10:00) or Tuesday 19:00 IST (due Wednesday 19:00). Billable, waiting and held are remaining amounts, not original order totals. A known dispute holds only its amount; an unallocated or unknown dispute holds the affected balance. A partially held order contributes to both billable and held counts. Waiting amounts are inside the configured claim window. A total that is not positive makes no bill and rolls forward. Amounts are paise strings.';
 route('get /admin/seller-settlements/preview','Preview one seller\'s next bill',finance,nextBill,{query:sellerPreviewQuery,note:nextBillNote});
 import {billsQuery,payBody,failBody} from '../src/routes/seller-bills.js';
 const sellerBill=obj({id,sellerId:id,shops:nullable,cutoff:time,due:time,gross:money,deductions:money,net:money,status:payoutStatus,
@@ -1054,10 +1054,10 @@ route('post /admin/seller-bills/run','Create bills for the latest closed cut-off
 import {prepareBatch,decision as settlementDecision} from '../src/routes/settlements.js';
 const summary={driverId:id,cutoff:time,due:time,gross:money,deductions:money,net:money};
 route('get /admin/driver-settlements','Review driver earnings and simulated batches',finance,obj({
- enabled:bool,now:time,pending:list(obj({...summary,count:n,fingerprint:str})),batches:list(obj({...summary,id,status:payoutStatus,reference:nullable,reason:nullable,paidAt:maybeTime,overdue:bool}))
+ enabled:bool,now:time,pending:list(obj({...summary,count:n,fingerprint:str,destinationVerified:bool,payable:bool})),batches:list(obj({...summary,id,status:payoutStatus,reference:nullable,reason:nullable,paidAt:maybeTime,overdue:bool,destinationVerified:bool,payable:bool}))
 }));
-route('post /admin/driver-settlements','Prepare a simulated driver batch',finance,obj({id,status:str,net:money}),{body:prepareBatch,note:'Fresh verification required. Mock only.'});
-route('post /admin/driver-settlements/{id}/decision','Simulate payment, failure or retry',finance,obj({id,status:str,net:money,reason:nullable}),{body:settlementDecision,note:'Fresh verification required. No money moves.'});
+route('post /admin/driver-settlements','Prepare a simulated driver batch',finance,obj({id,status:str,net:money}),{body:prepareBatch,note:'Fresh admin verification and verified active fictional destination required. Mock only.'});
+route('post /admin/driver-settlements/{id}/decision','Simulate payment, failure or retry',finance,obj({id,status:str,net:money,reason:nullable}),{body:settlementDecision,note:'Fresh admin verification required. Pay rechecks the active fictional destination. No money moves.'});
 
 import * as verification from '../src/routes/verification.js';
 const application=obj({id,name:nullable,emailVerified:bool,status:str,vehicle:str,registration:nullable,motor:bool,version:id,state:str,note:nullable,rating:nullable,ratings:n,completed:n,cancellations:n,

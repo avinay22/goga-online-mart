@@ -66,17 +66,17 @@ describe('seller statements and reconciliation (real Postgres)', () => {
       const preview = await sellerNextBill(w.db.pool, w.seller, beforeFri);
       expect(preview).toMatchObject({
         cutoff: fri.toISOString(), due: '2026-12-26T04:30:00.000Z', deliveredBy: '2026-12-25T05:30:00.000Z',
-        billable: { count: 1, amount: '1000' }, waiting: { count: 1, amount: '700' }, held: { count: 1, amount: '400' },
-        deductions: { count: 1, amount: '300' }, net: '700', willBill: true, destinationVerified: false,
+        billable: { count: 2, amount: '1301' }, waiting: { count: 1, amount: '700' }, held: { count: 1, amount: '99' },
+        deductions: { count: 1, amount: '300' }, net: '1001', willBill: true, destinationVerified: false,
       });
-      expect(preview.orders.map((o) => o.status).sort()).toEqual(['billable', 'held', 'waiting']);
+      expect(preview.orders.map((o) => o.status).sort()).toEqual(['billable', 'partially_held', 'waiting']);
       // The bill that follows is exactly what was previewed.
       const run = await generateSellerBills(w.db.pool, fri);
       expect(run.bills.find((b) => b.sellerId === w.seller)?.net).toBe(preview.net);
       // After a bill, the claim-window order and the held order are still in the next preview.
       const after = await sellerNextBill(w.db.pool, w.seller, new Date('2026-12-25T08:00:00Z'));
       // The order that was inside the claim window is now billable for the following cut-off; the complaint still holds one.
-      expect(after).toMatchObject({ billable: { count: 1, amount: '700' }, waiting: { count: 0 }, held: { count: 1, amount: '400' } });
+      expect(after).toMatchObject({ billable: { count: 1, amount: '700' }, waiting: { count: 0 }, held: { count: 1, amount: '99' } });
       expect(after.cutoff).toBe('2026-12-29T13:30:00.000Z');
     } finally { await w.db.cleanup(); }
   });

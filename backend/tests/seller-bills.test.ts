@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { generateSellerBills, runSellerBills } from '../src/services/seller-bills.js';
+import { generateSellerBills, runSellerBills, sellerNextBill } from '../src/services/seller-bills.js';
 import { createScratchDatabase } from './helpers/db.js';
 import { adminSession } from './helpers/admin.js';
 import { buildApp } from '../src/app.js';
@@ -63,22 +63,90 @@ describe('seller bills (real Postgres)', () => {
     } finally { await w.db.cleanup(); }
   });
 
-  it('defers an order with an open complaint and releases it once resolved', async () => {
+  it('pays the undisputed amount and releases only the remaining dispute once rejected', async () => {
     const w = await world();
     try {
       const held = await w.sale(1000, minus(tue, 300));
       await w.sale(200, minus(tue, 300));
       await w.q(`INSERT INTO issue_reports(order_id,shop_order_id,reporter_id,reason,refund_paise)
         VALUES($1,$2,$3,'Missing item',99)`, [held.order, held.id, w.customer]);
-      expect((await generateSellerBills(w.db.pool, tue)).bills).toMatchObject([{ net: '200' }]);
+      expect((await generateSellerBills(w.db.pool, tue)).bills).toMatchObject([{ net: '1101' }]);
       await w.q("UPDATE issue_reports SET status='rejected'");
-      expect((await generateSellerBills(w.db.pool, fri)).bills).toMatchObject([{ net: '1000' }]);
+      expect((await generateSellerBills(w.db.pool, fri)).bills).toMatchObject([{ net: '99' }]);
       // A driver's customer-unavailable report on the same kind of order must not block billing.
       const other = await w.sale(300, minus(fri, 300));
       const driver = (await w.q("INSERT INTO users(phone) VALUES('+919000008599') RETURNING id")).rows[0].id;
       await w.q("INSERT INTO issue_reports(order_id,reporter_id,reason) VALUES($1,$2,'Customer unavailable')", [other.order, driver]);
       const later = new Date('2026-12-29T13:30:00Z');
       expect((await generateSellerBills(w.db.pool, later)).bills).toMatchObject([{ net: '300' }]);
+    } finally { await w.db.cleanup(); }
+  });
+
+  it('settles 800 of 1000 rupees, keeps the pending 200 and offsets the completed refund once', async () => {
+    const w = await world();
+    try {
+      const sale = await w.sale(100000, minus(tue, 300));
+      const issue = (await w.q(`INSERT INTO issue_reports(order_id,shop_order_id,reporter_id,reason,refund_paise)
+        VALUES($1,$2,$3,'Missing item',20000) RETURNING id`, [sale.order,sale.id,w.customer])).rows[0].id;
+      const before = await sellerNextBill(w.db.pool,w.seller,minus(tue,60));
+      expect(before).toMatchObject({ net:'80000', billable:{amount:'80000'}, held:{amount:'20000'},
+        orders:[{amount:'100000',billableAmount:'80000',heldAmount:'20000',waitingAmount:'0',status:'partially_held'}] });
+      const first = await Promise.all([generateSellerBills(w.db.pool,tue),generateSellerBills(w.db.pool,tue)]);
+      expect(first.flatMap(x=>x.bills).map(b=>b.net)).toEqual(['80000']);
+      await w.q("UPDATE issue_reports SET status='approved',bearer='seller',decided_by=$2,decided_at=now() WHERE id=$1",[issue,w.admin]);
+      const refund=(await w.q(`INSERT INTO refunds(order_id,shop_order_id,amount_paise,reason,bearer,status)
+        VALUES($1,$2,20000,'damaged','seller','processing') RETURNING id`,[sale.order,sale.id])).rows[0].id;
+      const pending=await sellerNextBill(w.db.pool,w.seller,minus(fri,60));
+      expect(pending).toMatchObject({net:'0',held:{amount:'20000'},willBill:false});
+      expect((await generateSellerBills(w.db.pool,fri)).bills).toHaveLength(0);
+      await w.q("UPDATE refunds SET status='completed' WHERE id=$1",[refund]);
+      const later=new Date('2026-12-29T13:30:00Z');
+      const resolved=await sellerNextBill(w.db.pool,w.seller,minus(later,60));
+      expect(resolved).toMatchObject({net:'0',billable:{amount:'20000'},held:{amount:'0'},deductions:{amount:'20000'},willBill:false});
+      expect((await generateSellerBills(w.db.pool,later)).bills).toHaveLength(0);
+      const next=new Date('2027-01-01T07:30:00Z');
+      await w.sale(30000,minus(next,300));
+      expect((await generateSellerBills(w.db.pool,next)).bills).toMatchObject([{net:'30000'}]);
+      expect((await w.q(`SELECT sum(amount_paise)::text total,count(*)::int n FROM payout_lines
+        WHERE ref_type='shop_order' AND ref_id=$1`,[sale.id])).rows[0]).toEqual({total:'100000',n:2});
+      expect((await w.q(`SELECT amount_paise::text amount FROM payout_lines
+        WHERE ref_type='refund_adjustment' AND ref_id=$1`,[refund])).rows).toEqual([{amount:'-20000'}]);
+      expect((await generateSellerBills(w.db.pool,new Date('2027-01-05T13:30:00Z'))).bills).toHaveLength(0);
+    } finally { await w.db.cleanup(); }
+  });
+
+  it('fully holds unknown and unallocated complaint amounts, but not a separate clean order', async () => {
+    const w=await world();
+    try {
+      const unknown=await w.sale(1000,minus(tue,300));
+      const unallocated=await w.sale(700,minus(tue,300));
+      await w.sale(500,minus(tue,300));
+      const capped=await w.sale(600,minus(tue,300));
+      await w.q(`INSERT INTO issue_reports(order_id,shop_order_id,reporter_id,reason,refund_paise)
+        VALUES($1,$2,$3,'Unknown amount',NULL),($4,NULL,$3,'Unknown allocation',99),
+        ($5,$6,$3,'Claim A',400),($5,$6,$3,'Claim B',400)`,
+        [unknown.order,unknown.id,w.customer,unallocated.order,capped.order,capped.id]);
+      const before=await sellerNextBill(w.db.pool,w.seller,minus(tue,60));
+      expect(before).toMatchObject({billable:{amount:'500'},held:{amount:'2300'},net:'500'});
+      expect((await generateSellerBills(w.db.pool,tue)).bills).toMatchObject([{net:'500'}]);
+      await w.q("UPDATE issue_reports SET status='rejected'");
+      expect((await generateSellerBills(w.db.pool,fri)).bills).toMatchObject([{net:'2300'}]);
+      expect((await generateSellerBills(w.db.pool,new Date('2026-12-29T13:30:00Z'))).bills).toHaveLength(0);
+    } finally { await w.db.cleanup(); }
+  });
+
+  it('keeps global refund uniqueness and per-bill seller allocation uniqueness', async () => {
+    const w=await world();
+    try {
+      const s=await w.sale(1000,minus(tue,300));
+      await generateSellerBills(w.db.pool,tue);
+      const bill=(await w.bills())[0];
+      await expect(w.q("INSERT INTO payout_lines(payout_id,ref_type,ref_id,amount_paise) VALUES($1,'shop_order',$2,1)",[bill.id,s.id])).rejects.toThrow();
+      const refund=(await w.q(`INSERT INTO refunds(order_id,shop_order_id,amount_paise,reason,bearer,status)
+        VALUES($1,$2,100,'damaged','seller','completed') RETURNING id`,[s.order,s.id])).rows[0].id;
+      await w.sale(200,minus(fri,300));
+      await generateSellerBills(w.db.pool,fri);
+      await expect(w.q("INSERT INTO payout_lines(payout_id,ref_type,ref_id,amount_paise) VALUES($1,'refund_adjustment',$2,-100)",[bill.id,refund])).rejects.toThrow();
     } finally { await w.db.cleanup(); }
   });
 

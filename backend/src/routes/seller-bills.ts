@@ -62,8 +62,30 @@ export function registerSellerBills(app: FastifyInstance, pool: Pool, pepper: st
         throw new HttpError(409, 'This bill is already paid with a different reference.');
       }
       if (!['ready', 'failed'].includes(bill.status)) throw new HttpError(409, 'This bill cannot be paid.');
-      const lines = (await c.query('SELECT coalesce(sum(amount_paise),0)::text AS total FROM payout_lines WHERE payout_id=$1', [id])).rows[0];
-      if (body.expectedNet !== bill.net_paise || lines.total !== bill.net_paise)
+      const lines = (await c.query(
+        `SELECT coalesce(sum(l.amount_paise),0)::text AS total,
+           coalesce(sum(l.amount_paise) FILTER (WHERE l.amount_paise>0),0)::text AS gross,
+           (-coalesce(sum(l.amount_paise) FILTER (WHERE l.amount_paise<0),0))::text AS deductions,
+           coalesce(bool_or(CASE
+             WHEN l.ref_type='shop_order' THEN l.amount_paise<=0 OR sh.seller_user_id IS DISTINCT FROM $2::uuid
+               OR (SELECT coalesce(sum(greatest(x.amount_paise,0)),0) FROM payout_lines x
+                   JOIN payouts xp ON xp.id=x.payout_id AND xp.kind='seller'
+                   WHERE x.ref_type='shop_order' AND x.ref_id=l.ref_id)>s.seller_payable_paise
+             WHEN l.ref_type='refund_adjustment' THEN rsh.seller_user_id IS DISTINCT FROM $2::uuid
+               OR r.status IS DISTINCT FROM 'completed'::refund_status OR r.bearer IS DISTINCT FROM 'seller'::cost_bearer
+               OR l.amount_paise<>-r.amount_paise OR rs.order_id<>r.order_id
+               OR (r.order_item_id IS NOT NULL AND r.shop_order_id IS NOT NULL AND ri.shop_order_id<>r.shop_order_id)
+             ELSE true END),false) AS invalid
+         FROM payout_lines l
+         LEFT JOIN shop_orders s ON l.ref_type='shop_order' AND s.id=l.ref_id
+         LEFT JOIN shops sh ON sh.id=s.shop_id
+         LEFT JOIN refunds r ON l.ref_type='refund_adjustment' AND r.id=l.ref_id
+         LEFT JOIN order_items ri ON ri.id=r.order_item_id
+         LEFT JOIN shop_orders rs ON rs.id=coalesce(ri.shop_order_id,r.shop_order_id)
+         LEFT JOIN shops rsh ON rsh.id=rs.shop_id
+         WHERE l.payout_id=$1`, [id,bill.owner_user_id])).rows[0];
+      if (body.expectedNet !== bill.net_paise || lines.total !== bill.net_paise ||
+        lines.gross !== bill.gross_paise || lines.deductions !== bill.deductions_paise || lines.invalid)
         throw new HttpError(409, 'Amount or statement changed. Refresh and review before paying.');
       const account = (await c.query(
         `SELECT id FROM payout_accounts WHERE owner_user_id=$1 AND is_active AND verified_at IS NOT NULL

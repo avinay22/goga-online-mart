@@ -303,6 +303,9 @@ describe('seller order lifecycle (real Postgres)', () => {
     const list=async()=>(await request(path,'GET',undefined,admin)).json();
     const {net,driverId,cutoff,fingerprint}= (await list()).pending[0];
     expect(net).toBe(trip.payPaise);
+    expect((await list()).pending[0]).toMatchObject({destinationVerified:false,payable:false});
+    expect((await request(path,'POST',{net,driverId,cutoff,fingerprint},admin)).statusCode).toBe(409);
+    await createDemoSettlementDestination(d.uid);
     expect((await request(path,'POST',{net,driverId,cutoff,fingerprint},admin)).statusCode).toBe(200);
     expect((await list()).batches[0].overdue).toBe(true);
     expect((await list()).pending).toEqual([]);
@@ -313,7 +316,13 @@ describe('seller order lifecycle (real Postgres)', () => {
     expect((await disabled.inject({url:path,method:'POST',headers:admin,payload:body})).statusCode).toBe(403);
     expect(await one('SELECT id FROM payouts')).toBeUndefined();
   });
-  async function settlementFixture(){
+  async function createDemoSettlementDestination(driverId:string, verified=true) {
+    return (await db.pool.query(`WITH x AS (SELECT gen_random_uuid() AS id)
+      INSERT INTO payout_accounts(id,owner_user_id,kind,holder_name,upi_id_cipher,demo_driver,verified_at,test_transfer_ref,last4)
+      SELECT id,$1,'upi','Demo driver','SIMULATED',true,CASE WHEN $2 THEN $3::timestamptz END,
+        CASE WHEN $2 THEN 'MOCK-'||id::text END,'0000' FROM x RETURNING id`,[driverId,verified,new Date(nowMs)])).rows[0].id as string;
+  }
+  async function settlementFixture(verified=true){
     const d=await courier(1);
     const admin={authorization:'Bearer '+await adminSession(db.pool,PEPPER,d.uid,nowMs)};
     const path='/admin/driver-settlements';
@@ -323,12 +332,39 @@ describe('seller order lifecycle (real Postgres)', () => {
     ($1,'adjustment',5000,$2),($1,'adjustment',-500,$2),($1,'adjustment',4000,$2::timestamptz+interval '1 second')`,[d.uid,cutoff]);
     const list=()=>request(path,'GET',undefined,admin);
     const result=await list();expect(result.statusCode,result.body).toBe(200);
+    if(verified) await createDemoSettlementDestination(d.uid);
     const {driverId,net,fingerprint}=result.json().pending[0];
     const body={driverId,net,fingerprint,cutoff:cutoff.toISOString()};
     const create=()=>request(path,'POST',body,admin);
     const act=(id:string,action:string)=>request(path+'/'+id+'/decision','POST',action==='pay'?{action,expectedNet:net}:action==='fail'?{action,reason:'Mock decline'}:{action},admin);
     return {d,list,create,act,body,path,admin};
   }
+  it('shows unverified earnings but blocks batch preparation and payment until a current fictional destination is verified',async()=>{
+    const {d,list,create,act}=await settlementFixture(false);
+    expect((await list()).json().pending[0]).toMatchObject({net:'4500',destinationVerified:false,payable:false});
+    expect((await create()).statusCode).toBe(409);
+    // A verified real account must never be accepted by the mock settlement flow.
+    await db.pool.query("INSERT INTO payout_accounts(owner_user_id,kind,holder_name,upi_id_cipher,verified_at) VALUES($1,'upi','Synthetic real-type fixture','cipher',$2)",[d.uid,new Date(nowMs)]);
+    expect((await create()).statusCode).toBe(409);
+    const first=await createDemoSettlementDestination(d.uid,false);
+    expect((await create()).statusCode).toBe(409);
+    await db.pool.query("UPDATE payout_accounts SET verified_at=$2,test_transfer_ref='MOCK-'||id::text,demo_failed=true WHERE id=$1",[first,new Date(nowMs)]);
+    expect((await create()).statusCode).toBe(409);
+    await db.pool.query("UPDATE payout_accounts SET demo_failed=false WHERE id=$1",[first]);
+    expect((await list()).json().pending[0]).toMatchObject({destinationVerified:true,payable:true});
+    const prepared=await create();expect(prepared.statusCode,prepared.body).toBe(200);
+    const {id}=prepared.json();
+    expect((await list()).json().batches[0]).toMatchObject({destinationVerified:true,payable:true});
+    // Replacing a destination invalidates its previous verification, even after batching.
+    await db.pool.query('UPDATE payout_accounts SET is_active=false WHERE id=$1',[first]);
+    const replacement=await createDemoSettlementDestination(d.uid,false);
+    expect((await list()).json().batches[0]).toMatchObject({destinationVerified:false,payable:false});
+    expect((await act(id,'pay')).statusCode).toBe(409);
+    expect((await one('SELECT status FROM payouts')).status).toBe('ready');
+    await db.pool.query("UPDATE payout_accounts SET verified_at=$2,test_transfer_ref='MOCK-'||id::text WHERE id=$1",[replacement,new Date(nowMs)]);
+    expect((await act(id,'pay')).statusCode).toBe(200);
+    expect((await list()).json().batches[0]).toMatchObject({status:'paid',payable:false});
+  });
   it('uses IST cutoff, prevents duplicate batches and pays exactly once after retry',async()=>{
     const {list,create,act,d}=await settlementFixture();
     expect((await list()).json().pending[0]).toMatchObject({count:2,gross:'5000',deductions:'500',net:'4500'});

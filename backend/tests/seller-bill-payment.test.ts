@@ -128,4 +128,20 @@ describe('recording seller bill payments (real Postgres)', () => {
       expect((await w.bill(2)).status).toBe('ready');
     } finally { await w.db.cleanup(); }
   });
+  it('refuses a balanced-looking bill if the same order is over-allocated across cycles', async () => {
+    const w=await world();
+    try {
+      await w.sale(1000,minus(tue,300));
+      await w.verify();
+      await generateSellerBills(w.db.pool,tue);
+      const first=await w.bill();
+      const order=(await w.q("SELECT ref_id FROM payout_lines WHERE payout_id=$1 AND ref_type='shop_order'",[first.id])).rows[0].ref_id;
+      const extra=(await w.q(`INSERT INTO payouts(kind,owner_user_id,cutoff_at,due_at,gross_paise,deductions_paise,net_paise,status)
+        VALUES('seller',$1,$2,$2,100,0,100,'ready') RETURNING id`,[w.seller,fri])).rows[0].id;
+      await w.q("INSERT INTO payout_lines(payout_id,ref_type,ref_id,amount_paise) VALUES($1,'shop_order',$2,100)",[extra,order]);
+      expect((await w.call(first.id+'/pay',{expectedNet:'1000',reference:'UTR111222333'})).statusCode).toBe(409);
+      expect((await w.bill()).status).toBe('ready');
+    } finally { await w.db.cleanup(); }
+  });
+
 });
