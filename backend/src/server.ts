@@ -8,6 +8,7 @@ import { configuredGateway } from './services/payment-provider.js';
 import { PaymentService } from './services/payments.js';
 import { RefundService } from './services/refunds.js';
 import { SettingsService } from './services/settings.js';
+import { runSellerBills } from './services/seller-bills.js';
 
 async function main(): Promise<void> {
   const env = loadEnv();
@@ -59,7 +60,18 @@ async function main(): Promise<void> {
     running=true;
     try{await dispatch(pool)}catch(err){app.log.error({err},"Dispatch failed")}finally{running=false}
   },3000);
+  let billing = false;
+  const bills = setInterval(() => {
+    if (billing) return;
+    billing = true;
+    runSellerBills(pool)
+      .catch((err) => app.log.error({ err }, 'Seller billing failed'))
+      .finally(() => {
+        billing = false;
+      });
+  }, 60_000);
   const shutdown = async (): Promise<void> => {
+    clearInterval(bills);
     clearInterval(sweep);
     clearInterval(trips);
     await app.close();

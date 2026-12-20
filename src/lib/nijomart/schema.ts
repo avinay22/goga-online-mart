@@ -1856,6 +1856,38 @@ head?: never;
 patch?: never;
 trace?: never;
 };
+"/admin/seller-bills": {
+parameters: {
+query?: never;
+header?: never;
+path?: never;
+cookie?: never;
+};
+get: operations["getAdminSellerBills"];
+put?: never;
+post?: never;
+delete?: never;
+options?: never;
+head?: never;
+patch?: never;
+trace?: never;
+};
+"/admin/seller-bills/run": {
+parameters: {
+query?: never;
+header?: never;
+path?: never;
+cookie?: never;
+};
+get?: never;
+put?: never;
+post: operations["postAdminSellerBillsRun"];
+delete?: never;
+options?: never;
+head?: never;
+patch?: never;
+trace?: never;
+};
 "/admin/driver-settlements": {
 parameters: {
 query?: never;
@@ -7204,6 +7236,81 @@ unresolved: boolean;
 400: components["responses"]["Error400"];
 401: components["responses"]["Error401"];
 403: components["responses"]["Error403"];
+429: components["responses"]["Error429"];
+500: components["responses"]["Error500"];
+};
+};
+getAdminSellerBills: {
+parameters: {
+query?: {
+limit?: number;
+offset?: number;
+status?: "ready" | "paid" | "failed" | "cancelled";
+};
+header?: never;
+path?: never;
+cookie?: never;
+};
+requestBody?: never;
+responses: {
+200: {
+headers: {
+[name: string]: unknown;
+};
+content: {
+"application/json": {
+now: string;
+bills: {
+id: string;
+sellerId: string;
+shops: string | null;
+cutoff: string;
+due: string;
+gross: string;
+deductions: string;
+net: string;
+status: "draft" | "ready" | "paid" | "failed" | "cancelled";
+reference: string | null;
+paidAt: string | null;
+lines: number;
+destinationVerified: boolean;
+overdue: boolean;
+}[];
+};
+};
+};
+400: components["responses"]["Error400"];
+401: components["responses"]["Error401"];
+403: components["responses"]["Error403"];
+429: components["responses"]["Error429"];
+500: components["responses"]["Error500"];
+};
+};
+postAdminSellerBillsRun: {
+parameters: {
+query?: never;
+header?: never;
+path?: never;
+cookie?: never;
+};
+requestBody?: never;
+responses: {
+200: {
+headers: {
+[name: string]: unknown;
+};
+content: {
+"application/json": {
+cutoff: string;
+due: string;
+created: number;
+failed: number;
+};
+};
+};
+401: components["responses"]["Error401"];
+403: components["responses"]["Error403"];
+409: components["responses"]["Error409"];
 429: components["responses"]["Error429"];
 500: components["responses"]["Error500"];
 };

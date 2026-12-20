@@ -1472,8 +1472,8 @@ describe('seller order lifecycle (real Postgres)', () => {
     await prepare();
     await rootLogin();
     const row =
-      await one(`INSERT INTO payouts(kind,owner_user_id,cutoff_at,gross_paise,net_paise,status,utr_ref)
-      SELECT 'seller',customer_id,now(),9007199254740993,9007199254740993,'ready','private-transfer' FROM orders RETURNING id`);
+      await one(`INSERT INTO payouts(kind,owner_user_id,cutoff_at,gross_paise,net_paise,status,utr_ref,due_at)
+      SELECT 'seller',customer_id,now(),9007199254740993,9007199254740993,'ready','private-transfer',now() FROM orders RETURNING id`);
     await db.pool.query(
       "INSERT INTO payout_lines(payout_id,ref_type,ref_id,amount_paise) SELECT $1,'shop_order',id,9007199254740993 FROM shop_orders",
       [row.id],

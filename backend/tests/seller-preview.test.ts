@@ -38,8 +38,8 @@ it('previews claim holds and later seller deductions without writing payout reco
       VALUES($1,$2,$3,'Missing item',99)`,[first.order,first.id,customer]);
     expect(await view()).toMatchObject({gross:'100',held:'99',payable:'1'});
     await q("UPDATE issue_reports SET status='rejected'");
-    const payout=(await q(`INSERT INTO payouts(kind,owner_user_id,cutoff_at,gross_paise,net_paise,status,paid_at,utr_ref)
-      VALUES('seller',$1,$2,100,100,'paid',$2,'TEST-ONLY') RETURNING id`,[seller,now])).rows[0].id;
+    const payout=(await q(`INSERT INTO payouts(kind,owner_user_id,cutoff_at,gross_paise,net_paise,status,paid_at,utr_ref,due_at)
+      VALUES('seller',$1,$2,100,100,'paid',$2,'TEST-ONLY',$2) RETURNING id`,[seller,now])).rows[0].id;
     await q("INSERT INTO payout_lines(payout_id,ref_type,ref_id,amount_paise) VALUES($1,'shop_order',$2,100)",[payout,first.id]);
     await q(`INSERT INTO refunds(order_id,shop_order_id,amount_paise,reason,bearer,status)
       VALUES($1,$2,40,'damaged','seller','completed'),($1,$2,5,'other','platform','completed')`,[first.order,first.id]);
