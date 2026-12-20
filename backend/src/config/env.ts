@@ -58,6 +58,8 @@ const envSchema = z.object({
   // Only the isolated local Docker staging environment may run a synthetic inbox.
   ALLOW_MOCK_MESSAGING: booleanFromEnv,
   LOCAL_STAGING_AUTH: booleanFromEnv,
+  PUSH_PROVIDER: z.preprocess(v => v === '' ? undefined : v, z.enum(['off','expo']).default('off')),
+  EXPO_PUSH_ACCESS_TOKEN: optionalSecret,
   PAYMENT_PROVIDER: z.enum(['', 'mock', 'off', 'cashfree_sandbox']).default(''),
   CASHFREE_CLIENT_ID: z.string().trim().optional(),
   CASHFREE_CLIENT_SECRET: z.string().trim().optional(),
@@ -114,7 +116,8 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
       || !env.CORS_ORIGIN.split(',').every(origin => localOrigin(origin.trim()))
       || env.MSG91_AUTH_KEY || env.MSG91_TEMPLATE_ID || env.BREVO_API_KEY
       || env.BREVO_SENDER_EMAIL || env.CASHFREE_CLIENT_ID || env.CASHFREE_CLIENT_SECRET
-      || env.PAYMENT_WEBHOOK_SECRET || env.GOOGLE_ROUTES_API_KEY) {
+      || env.PAYMENT_WEBHOOK_SECRET || env.GOOGLE_ROUTES_API_KEY
+      || env.PUSH_PROVIDER !== 'off' || env.EXPO_PUSH_ACCESS_TOKEN) {
       invalid('LOCAL_STAGING_AUTH requires isolated local staging, mock providers, loopback origins and no external credentials.');
     }
   } else {
@@ -123,6 +126,15 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
     if (env.NODE_ENV === 'test' && (env.SMS_PROVIDER !== 'mock' || env.EMAIL_PROVIDER !== 'mock')) {
       invalid('test must use mock messaging providers');
     }
+  }
+  if (env.NODE_ENV === 'test' && (env.PUSH_PROVIDER !== 'off' || env.EXPO_PUSH_ACCESS_TOKEN)) {
+    invalid('test must disable external push delivery');
+  }
+  if (env.PUSH_PROVIDER === 'expo' && !env.EXPO_PUSH_ACCESS_TOKEN) {
+    invalid('Expo push requires a server access token');
+  }
+  if (env.PUSH_PROVIDER === 'off' && env.EXPO_PUSH_ACCESS_TOKEN) {
+    invalid('Remove Expo push credentials when push delivery is off');
   }
   if (env.SMS_PROVIDER === 'msg91' && (!env.MSG91_AUTH_KEY || !env.MSG91_TEMPLATE_ID)) {
     invalid('MSG91 requires an auth key and approved template ID');

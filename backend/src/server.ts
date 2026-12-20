@@ -6,6 +6,8 @@ import { loadEnv } from './config/env.js';
 import { createPool } from './db/pool.js';
 import { configuredGateway } from './services/payment-provider.js';
 import { configuredMessaging } from './services/messaging-providers.js';
+import { ExpoPushSender } from './services/expo-push.js';
+import { DriverOfferPushWorker } from './services/driver-offer-push.js';
 import { PaymentService } from './services/payments.js';
 import { RefundService } from './services/refunds.js';
 import { SettingsService } from './services/settings.js';
@@ -72,10 +74,25 @@ async function main(): Promise<void> {
         billing = false;
       });
   }, 60_000);
+  // Push reads committed offers from a separate worker; payment and dispatch
+  // timers do not wait on external notification delivery. Default is OFF.
+  const pushWorker = env.PUSH_PROVIDER === 'expo'
+    ? new DriverOfferPushWorker(pool, new ExpoPushSender(env.EXPO_PUSH_ACCESS_TOKEN!))
+    : undefined;
+  let pushInFlight: Promise<void> | undefined;
+  const pushTimer = pushWorker ? setInterval(() => {
+    if (pushInFlight) return;
+    pushInFlight = pushWorker.runOnce()
+      .catch(() => { app.log.warn('Driver offer push worker failed'); })
+      .finally(() => { pushInFlight = undefined; });
+  }, 3000) : undefined;
+
   const shutdown = async (): Promise<void> => {
+    if (pushTimer) clearInterval(pushTimer);
     clearInterval(bills);
     clearInterval(sweep);
     clearInterval(trips);
+    await pushInFlight;
     await app.close();
     await pool.end();
     process.exit(0);

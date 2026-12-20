@@ -80,6 +80,22 @@ head?: never;
 patch?: never;
 trace?: never;
 };
+"/driver/push-token": {
+parameters: {
+query?: never;
+header?: never;
+path?: never;
+cookie?: never;
+};
+get?: never;
+put: operations["putDriverPushToken"];
+post?: never;
+delete: operations["deleteDriverPushToken"];
+options?: never;
+head?: never;
+patch?: never;
+trace?: never;
+};
 "/driver/availability": {
 parameters: {
 query?: never;
@@ -2468,6 +2484,67 @@ roles: ("customer" | "seller" | "driver")[];
 403: components["responses"]["Error403"];
 429: components["responses"]["Error429"];
 500: components["responses"]["Error500"];
+};
+};
+putDriverPushToken: {
+parameters: {
+query?: never;
+header?: never;
+path?: never;
+cookie?: never;
+};
+requestBody: {
+content: {
+"application/json": {
+token: string;
+};
+};
+};
+responses: {
+200: {
+headers: {
+[name: string]: unknown;
+};
+content: {
+"application/json": {
+registered: true;
+};
+};
+};
+400: components["responses"]["Error400"];
+401: components["responses"]["Error401"];
+403: components["responses"]["Error403"];
+409: components["responses"]["Error409"];
+429: components["responses"]["Error429"];
+500: components["responses"]["Error500"];
+503: components["responses"]["Error503"];
+};
+};
+deleteDriverPushToken: {
+parameters: {
+query?: never;
+header?: never;
+path?: never;
+cookie?: never;
+};
+requestBody?: never;
+responses: {
+200: {
+headers: {
+[name: string]: unknown;
+};
+content: {
+"application/json": {
+registered: false;
+};
+};
+};
+401: components["responses"]["Error401"];
+403: components["responses"]["Error403"];
+409: components["responses"]["Error409"];
+429: components["responses"]["Error429"];
+500: components["responses"]["Error500"];
+503: components["responses"]["Error503"];
 };
 };
 getDriverAvailability: {
