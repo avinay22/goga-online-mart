@@ -1,5 +1,6 @@
 import {registerSellerPreview} from './routes/seller-preview.js';
 import {registerSellerBills} from './routes/seller-bills.js';
+import {registerSellerStatements} from './routes/seller-statements.js';
 import {registerSettlements} from './routes/settlements.js';
 import {registerAccounts} from './routes/accounts.js';
 import {registerTrips} from './routes/trips.js';
@@ -182,6 +183,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   registerReviews(app, options.pool, options.authTokenPepper, nowFn);
   registerSellerPreview(app, options.pool, options.authTokenPepper, nowFn);
   registerSellerBills(app, options.pool, options.authTokenPepper, nowFn);
+  registerSellerStatements(app, options.pool, options.authTokenPepper, nowFn);
   registerSettlements(app, options.pool, options.authTokenPepper, nowFn, options.paymentGateway?.name === "mock" && process.env.NODE_ENV !== "production");
   registerReporting(app, options.pool, options.authTokenPepper, nowFn);
   registerHealthRoutes(app, options.pool);

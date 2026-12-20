@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { adminGuard } from '../middleware/admin.js';
 import { HttpError } from '../errors.js';
 import { auditedChange, page } from './admin-reviews.js';
-import { generateSellerBills } from '../services/seller-bills.js';
+import { generateSellerBills, reconcileSellerBills } from '../services/seller-bills.js';
 
 const money = z.string().regex(/^[1-9]\d*$/);
 // What the bank or UPI app shows after the transfer.
@@ -34,6 +34,10 @@ export function registerSellerBills(app: FastifyInstance, pool: Pool, pepper: st
        ORDER BY (p.status IN ('ready','failed') AND p.due_at < $3) DESC,p.due_at,p.id LIMIT $1 OFFSET $2`,
       [limit, offset, now, status ?? null])).rows;
     return { now: now.toISOString(), bills: rows };
+  });
+  app.get('/admin/seller-bills/reconciliation', read, async (_req, reply) => {
+    reply.header('Cache-Control', 'private, no-store');
+    return reconcileSellerBills(pool, new Date(clock()));
   });
   // Creates the bills for the latest closed cut-off. Safe to repeat: each seller is billed once.
   app.post('/admin/seller-bills/run', write, async (req) => {

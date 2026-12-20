@@ -1021,16 +1021,29 @@ route('get /driver/history','Read trip history without past delivery addresses',
 route('post /driver/penalties/{id}/explain','Submit an explanation for a proposed penalty',driverSession,ok,{body:acct.explanation});
 
 import {sellerPreviewQuery} from '../src/routes/seller-preview.js';
-route('get /admin/seller-settlements/preview','Preview the latest closed seller bill (Friday 1 PM or Tuesday 7 PM IST)',finance,
-  obj({sellerId:id,cutoff:time,due:time,deliveredBy:time,gross:money,held:money,deductions:money,net:money,
-    verified:bool,review:bool,payable:money,carryForward:money,
-    lines:list(obj({shopOrderId:id,shopId:id,orderId:id,gross:money,held:money,deduction:money,unresolved:bool}))}),
-  {query:sellerPreviewQuery,note:'Read only. Bills close Friday 13:00 IST (due Saturday 10:00) and Tuesday 19:00 IST (due Wednesday 19:00). Orders delivered in the last two hours wait for the next bill. Gross is after commission. All amounts are paise strings. No transfer or booking.'});
+const tally=obj({count:n,amount:money});
+const nextBill=obj({sellerId:id,now:time,cutoff:time,due:time,deliveredBy:time,destinationVerified:bool,billable:tally,waiting:tally,
+  held:tally,deductions:tally,net:money,willBill:bool,
+  orders:list(obj({id,orderId:id,shopName:str,amount:money,deliveredAt:time,status:z.enum(['billable','waiting','held'])}))});
+const nextBillNote='Read only. Shows the next bill: Friday 13:00 IST (due Saturday 10:00) or Tuesday 19:00 IST (due Wednesday 19:00). billable = delivered before the two-hour claim window of that cut-off; waiting = inside it; held = a complaint or seller-borne refund is unfinished, so the whole order moves to a later bill. A total that is not positive makes no bill and rolls forward. Amounts are paise strings.';
+route('get /admin/seller-settlements/preview','Preview one seller\'s next bill',finance,nextBill,{query:sellerPreviewQuery,note:nextBillNote});
 import {billsQuery,payBody,failBody} from '../src/routes/seller-bills.js';
 const sellerBill=obj({id,sellerId:id,shops:nullable,cutoff:time,due:time,gross:money,deductions:money,net:money,status:payoutStatus,
   reference:nullable,paidAt:maybeTime,failureReason:nullable,lines:n,destinationVerified:bool,overdue:bool});
 route('get /admin/seller-bills','List seller bills, overdue first',finance,obj({now:time,bills:list(sellerBill)}),
   {query:billsQuery,note:'A bill closes Friday 13:00 IST (due Saturday 10:00) or Tuesday 19:00 IST (due Wednesday 19:00). Overdue has no fee. All amounts are paise strings.'});
+const ownerSession='Signed-in seller; only the shop owner sees bills';
+const statement=obj({id,cutoff:time,due:time,gross:money,deductions:money,net:money,state:z.enum(['paid','due','cancelled']),
+  reference:nullable,paidAt:maybeTime,overdue:bool});
+route('get /seller/bills','List your bills, newest first',ownerSession,obj({bills:list(statement)}),{query:page,note:'A bill closes Friday 13:00 IST (due Saturday 10:00) or Tuesday 19:00 IST (due Wednesday 19:00).'});
+route('get /seller/bills/next','See what your next bill will contain',ownerSession,nextBill,{note:nextBillNote});
+route('get /seller/bills/{id}','One bill with its orders and deductions',ownerSession,
+  obj({id,cutoff:time,due:time,gross:money,deductions:money,net:money,state:z.enum(['paid','due','cancelled']),reference:nullable,
+    paidAt:maybeTime,overdue:bool,lines:list(obj({type:z.enum(['order','refund']),amount:money,orderId:id.nullable(),shopName:nullable,
+      deliveredAt:maybeTime,reason:nullable}))}),{errors:[404]});
+route('get /admin/seller-bills/reconciliation','Check that every seller bill adds up and nothing eligible was missed',finance,
+  obj({now:time,cutoff:time,ok:bool,checks:list(obj({name:str,problems:n})),totals:list(obj({status:payoutStatus,bills:n,net:money}))}),
+  {note:'Read only. ok is true only when every check reports zero problems.'});
 route('post /admin/seller-bills/{id}/pay','Record a bank payment for a seller bill, once',finance,
   obj({status:z.literal('paid'),net:money,reference:str,repeated:bool}),{body:payBody,errors:[404,409],example:{expectedNet:'100',reference:'UTR123456789'},
   note:'Fresh verification required. Pay through the bank first. The amount must match the bill, the seller needs a verified payout account, and a reference can be used only once. Repeating the same reference is safe.'});

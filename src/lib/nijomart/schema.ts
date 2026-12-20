@@ -1872,6 +1872,70 @@ head?: never;
 patch?: never;
 trace?: never;
 };
+"/seller/bills": {
+parameters: {
+query?: never;
+header?: never;
+path?: never;
+cookie?: never;
+};
+get: operations["getSellerBills"];
+put?: never;
+post?: never;
+delete?: never;
+options?: never;
+head?: never;
+patch?: never;
+trace?: never;
+};
+"/seller/bills/next": {
+parameters: {
+query?: never;
+header?: never;
+path?: never;
+cookie?: never;
+};
+get: operations["getSellerBillsNext"];
+put?: never;
+post?: never;
+delete?: never;
+options?: never;
+head?: never;
+patch?: never;
+trace?: never;
+};
+"/seller/bills/{id}": {
+parameters: {
+query?: never;
+header?: never;
+path?: never;
+cookie?: never;
+};
+get: operations["getSellerBillsById"];
+put?: never;
+post?: never;
+delete?: never;
+options?: never;
+head?: never;
+patch?: never;
+trace?: never;
+};
+"/admin/seller-bills/reconciliation": {
+parameters: {
+query?: never;
+header?: never;
+path?: never;
+cookie?: never;
+};
+get: operations["getAdminSellerBillsReconciliation"];
+put?: never;
+post?: never;
+delete?: never;
+options?: never;
+head?: never;
+patch?: never;
+trace?: never;
+};
 "/admin/seller-bills/{id}/pay": {
 parameters: {
 query?: never;
@@ -7244,25 +7308,36 @@ headers: {
 content: {
 "application/json": {
 sellerId: string;
+now: string;
 cutoff: string;
 due: string;
 deliveredBy: string;
-gross: string;
-held: string;
-deductions: string;
+destinationVerified: boolean;
+billable: {
+count: number;
+amount: string;
+};
+waiting: {
+count: number;
+amount: string;
+};
+held: {
+count: number;
+amount: string;
+};
+deductions: {
+count: number;
+amount: string;
+};
 net: string;
-verified: boolean;
-review: boolean;
-payable: string;
-carryForward: string;
-lines: {
-shopOrderId: string;
-shopId: string;
+willBill: boolean;
+orders: {
+id: string;
 orderId: string;
-gross: string;
-held: string;
-deduction: string;
-unresolved: boolean;
+shopName: string;
+amount: string;
+deliveredAt: string;
+status: "billable" | "waiting" | "held";
 }[];
 };
 };
@@ -7315,6 +7390,186 @@ overdue: boolean;
 };
 };
 400: components["responses"]["Error400"];
+401: components["responses"]["Error401"];
+403: components["responses"]["Error403"];
+429: components["responses"]["Error429"];
+500: components["responses"]["Error500"];
+};
+};
+getSellerBills: {
+parameters: {
+query?: {
+limit?: number;
+offset?: number;
+};
+header?: never;
+path?: never;
+cookie?: never;
+};
+requestBody?: never;
+responses: {
+200: {
+headers: {
+[name: string]: unknown;
+};
+content: {
+"application/json": {
+bills: {
+id: string;
+cutoff: string;
+due: string;
+gross: string;
+deductions: string;
+net: string;
+state: "paid" | "due" | "cancelled";
+reference: string | null;
+paidAt: string | null;
+overdue: boolean;
+}[];
+};
+};
+};
+400: components["responses"]["Error400"];
+401: components["responses"]["Error401"];
+403: components["responses"]["Error403"];
+404: components["responses"]["Error404"];
+429: components["responses"]["Error429"];
+500: components["responses"]["Error500"];
+};
+};
+getSellerBillsNext: {
+parameters: {
+query?: never;
+header?: never;
+path?: never;
+cookie?: never;
+};
+requestBody?: never;
+responses: {
+200: {
+headers: {
+[name: string]: unknown;
+};
+content: {
+"application/json": {
+sellerId: string;
+now: string;
+cutoff: string;
+due: string;
+deliveredBy: string;
+destinationVerified: boolean;
+billable: {
+count: number;
+amount: string;
+};
+waiting: {
+count: number;
+amount: string;
+};
+held: {
+count: number;
+amount: string;
+};
+deductions: {
+count: number;
+amount: string;
+};
+net: string;
+willBill: boolean;
+orders: {
+id: string;
+orderId: string;
+shopName: string;
+amount: string;
+deliveredAt: string;
+status: "billable" | "waiting" | "held";
+}[];
+};
+};
+};
+401: components["responses"]["Error401"];
+403: components["responses"]["Error403"];
+404: components["responses"]["Error404"];
+429: components["responses"]["Error429"];
+500: components["responses"]["Error500"];
+};
+};
+getSellerBillsById: {
+parameters: {
+query?: never;
+header?: never;
+path: {
+id: string;
+};
+cookie?: never;
+};
+requestBody?: never;
+responses: {
+200: {
+headers: {
+[name: string]: unknown;
+};
+content: {
+"application/json": {
+id: string;
+cutoff: string;
+due: string;
+gross: string;
+deductions: string;
+net: string;
+state: "paid" | "due" | "cancelled";
+reference: string | null;
+paidAt: string | null;
+overdue: boolean;
+lines: {
+type: "order" | "refund";
+amount: string;
+orderId: string | null;
+shopName: string | null;
+deliveredAt: string | null;
+reason: string | null;
+}[];
+};
+};
+};
+400: components["responses"]["Error400"];
+401: components["responses"]["Error401"];
+403: components["responses"]["Error403"];
+404: components["responses"]["Error404"];
+429: components["responses"]["Error429"];
+500: components["responses"]["Error500"];
+};
+};
+getAdminSellerBillsReconciliation: {
+parameters: {
+query?: never;
+header?: never;
+path?: never;
+cookie?: never;
+};
+requestBody?: never;
+responses: {
+200: {
+headers: {
+[name: string]: unknown;
+};
+content: {
+"application/json": {
+now: string;
+cutoff: string;
+ok: boolean;
+checks: {
+name: string;
+problems: number;
+}[];
+totals: {
+status: "draft" | "ready" | "paid" | "failed" | "cancelled";
+bills: number;
+net: string;
+}[];
+};
+};
+};
 401: components["responses"]["Error401"];
 403: components["responses"]["Error403"];
 429: components["responses"]["Error429"];
