@@ -1,21 +1,13 @@
 import {expect,it} from 'vitest';
-import {sellerCycle,sellerPreview} from '../src/routes/seller-preview.js';
+import {sellerPreview} from '../src/routes/seller-preview.js';
 import {createScratchDatabase} from './helpers/db.js';
 import {adminSession} from './helpers/admin.js';
 import {buildApp} from '../src/app.js';
 import {MockGateway} from '../src/services/gateway.js';
 import {generateOpaqueToken} from '../src/services/crypto.js';
 
-const now = new Date('2026-12-22T04:30:00Z');
-it('uses Tuesday and Friday 10 AM IST across week boundaries',()=>{
-  const at=(stamp:string)=>sellerCycle(new Date(stamp)).cutoff.toISOString();
-  expect(at('2026-12-22T04:29:59Z')).toBe('2026-12-18T04:30:00.000Z');
-  expect(at(now.toISOString())).toBe(now.toISOString());
-  expect(at('2026-12-24T23:59:59Z')).toBe(now.toISOString());
-  expect(at('2026-12-25T04:30:00Z')).toBe('2026-12-25T04:30:00.000Z');
-  expect(sellerCycle(now).deliveredBy.toISOString()).toBe('2026-12-22T02:30:00.000Z');
-});
-
+// Tuesday 19:00 IST: a bill has just closed.
+const now = new Date('2026-12-22T13:30:00Z');
 it('previews claim holds and later seller deductions without writing payout records',async()=>{
   const db=await createScratchDatabase();
   try {

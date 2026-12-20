@@ -7179,6 +7179,7 @@ content: {
 "application/json": {
 sellerId: string;
 cutoff: string;
+due: string;
 deliveredBy: string;
 gross: string;
 held: string;

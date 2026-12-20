@@ -3,19 +3,9 @@ import type { Pool } from 'pg';
 import { z } from 'zod';
 import { adminGuard } from '../middleware/admin.js';
 import { HttpError } from '../errors.js';
+import { loadSellerSchedule, sellerCycle } from '../services/seller-cycle.js';
 
 export const sellerPreviewQuery = z.object({ sellerId: z.string().uuid() }).strict();
-
-// Preview policy only. Never change the production scheduler or reserve payment lines.
-export function sellerCycle(now: Date) {
-  const local = new Date(now.getTime() + 330 * 60000);
-  const close = new Date(local);
-  close.setUTCHours(10, 0, 0, 0);
-  if (close > local) close.setUTCDate(close.getUTCDate() - 1);
-  while (![2, 5].includes(close.getUTCDay())) close.setUTCDate(close.getUTCDate() - 1);
-  const cutoff = new Date(close.getTime() - 330 * 60000);
-  return { cutoff, deliveredBy: new Date(cutoff.getTime() - 2 * 3600000) };
-}
 
 // One database snapshot. Claim holds and destination checks use current information,
 // even when reviewing a previously closed cycle. Amounts remain integral paise.
@@ -72,7 +62,8 @@ type Line = { shopOrderId: string; shopId: string; orderId: string; gross: strin
   held: string; deduction: string; unresolved: boolean };
 
 export async function sellerPreview(pool: Pool, sellerId: string, now: Date) {
-  const {cutoff, deliveredBy} = sellerCycle(now);
+  const {cycles, holdHours} = await loadSellerSchedule(pool);
+  const {cutoff, due, deliveredBy} = sellerCycle(now, cycles, holdHours);
   const {rows:[row]} = await pool.query<{verified:boolean; ambiguous:boolean; lines:Line[]}>(
     statement,[sellerId,deliveredBy,now]);
   if (!row) throw new HttpError(409,'Could not calculate seller preview');
@@ -80,7 +71,7 @@ export async function sellerPreview(pool: Pool, sellerId: string, now: Date) {
   const gross=sum('gross'), held=sum('held'), deductions=sum('deduction');
   const net=gross-held-deductions;
   const review = row.ambiguous || row.lines.some(l=>l.unresolved || BigInt(l.gross)<0n);
-  return { sellerId, cutoff:cutoff.toISOString(), deliveredBy:deliveredBy.toISOString(),
+  return { sellerId, cutoff:cutoff.toISOString(), due:due.toISOString(), deliveredBy:deliveredBy.toISOString(),
     gross:String(gross), held:String(held), deductions:String(deductions), net:String(net),
     verified:row.verified, review, payable:row.verified && !review && net>0n ? String(net) : '0',
     carryForward:String(net<0n ? -net : 0n), lines:row.lines };
