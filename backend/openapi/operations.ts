@@ -1032,7 +1032,7 @@ const sellerBill=obj({id,sellerId:id,shops:nullable,cutoff:time,due:time,gross:m
   reference:nullable,paidAt:maybeTime,failureReason:nullable,lines:n,destinationVerified:bool,overdue:bool});
 route('get /admin/seller-bills','List seller bills, overdue first',finance,obj({now:time,bills:list(sellerBill)}),
   {query:billsQuery,note:'A bill closes Friday 13:00 IST (due Saturday 10:00) or Tuesday 19:00 IST (due Wednesday 19:00). Overdue has no fee. All amounts are paise strings.'});
-const ownerSession='Signed-in seller; only the shop owner sees bills';
+const ownerSession='Device session of a signed-in seller; only the shop owner sees bills';
 const statement=obj({id,cutoff:time,due:time,gross:money,deductions:money,net:money,state:z.enum(['paid','due','cancelled']),
   reference:nullable,paidAt:maybeTime,overdue:bool});
 route('get /seller/bills','List your bills, newest first',ownerSession,obj({bills:list(statement)}),{query:page,note:'A bill closes Friday 13:00 IST (due Saturday 10:00) or Tuesday 19:00 IST (due Wednesday 19:00).'});
