@@ -780,6 +780,16 @@ describe('seller order lifecycle (real Postgres)', () => {
     expect(Number(earning.amount_paise)).toBe(Number(trip.payPaise));
     expect(Number(earning.amount_paise)).toBeGreaterThan(0);
     expect(Number(earning.amount_paise)).toBeLessThan(80000);
+    const financial=()=>request('/admin/reports/financial-reconciliation','GET',undefined,admin);
+    const startReport=await financial();
+    expect(startReport.statusCode,startReport.body).toBe(200);
+    const booked=(await db.pool.query('SELECT platform_fee_paise,gst_paise,delivery_fee_paise FROM orders WHERE id=$1',[order.orderId])).rows[0];
+    const shopBooked=(await db.pool.query('SELECT seller_payable_paise,commission_paise FROM shop_orders WHERE id=$1',[shopOrder])).rows[0];
+    expect(startReport.json()).toMatchObject({internalOk:true,externalBankReconciled:false,taxReviewRequired:true,
+      totals:{orderHold:'0',refundPayable:'0',sellerPayable:shopBooked.seller_payable_paise,
+        driverAccruedPayable:earning.amount_paise,bookedGst:booked.gst_paise,deliveryFeeIncome:booked.delivery_fee_paise,
+        platformFeeIncome:booked.platform_fee_paise,commissionIncome:shopBooked.commission_paise,driverCompensationCost:earning.amount_paise}});
+    expect((await request('/admin/reports/financial-reconciliation')).statusCode).toBe(403);
     // A synthetic opening credit makes this real delivery cross exactly ₹800.
     await db.pool.query("INSERT INTO driver_earnings(driver_id,kind,amount_paise,note,created_at) VALUES($1,'adjustment',$2,'Synthetic prior earned balance for threshold test',$3)",[driver.uid,80000-Number(earning.amount_paise),new Date(nowMs-3600000)]);
     const item=(await db.pool.query('SELECT id,unit_price_paise FROM order_items WHERE shop_order_id=$1',[shopOrder])).rows[0];
@@ -816,6 +826,11 @@ describe('seller order lifecycle (real Postgres)', () => {
     expect((await request(claimUrl)).json().claims[0]).toMatchObject({status:'resolved',refundStatus:'completed'});
     expect((await request('/seller/bills/next','GET',undefined,seller)).json()).toMatchObject({net:'0',held:{amount:'0'}});
     expect((await request('/admin/seller-bills/reconciliation','GET',undefined,admin)).json().ok).toBe(true);
+    const afterRefund=(await financial()).json();
+    expect(afterRefund).toMatchObject({checks:{captureMismatches:0,refundMismatches:0,sellerPaymentMismatches:0,
+      sellerLiabilityMismatches:0,unclassifiedDriverAdjustments:1},totals:{orderHold:'0',sellerPayable:'0',refundPayable:'0',
+      gatewayClearing:(BigInt(order.amountPaise)-disputed).toString(),bankRecordedNet:(-BigInt(billable)).toString()}});
+    expect((await db.pool.query("SELECT count(*)::int AS n FROM ledger_transactions WHERE kind='seller_paid' AND ref_id=$1",[statement.id])).rows[0].n).toBe(1);
 
     // Switch to a second test-only app with payment provider off. The account
     // verification and payment record below are synthetic; no bank is contacted.
@@ -851,6 +866,12 @@ describe('seller order lifecycle (real Postgres)', () => {
     // and independent bank reconciliation are separate launch gates.
     expect((await db.pool.query('SELECT count(*)::int AS n FROM (SELECT txn_id FROM ledger_entries GROUP BY txn_id HAVING sum(debit_paise)<>sum(credit_paise)) x')).rows[0].n).toBe(0);
     expect((await db.pool.query("SELECT count(*)::int AS n FROM ledger_transactions WHERE ref_id=$1 AND kind IN ('driver_manual_due','driver_manual_paid')",[driverBill.id])).rows[0].n).toBe(2);
+    expect((await m('/admin/reports/financial-reconciliation','GET')).json()).toMatchObject({
+      internalOk:false,externalBankReconciled:false,checks:{unclassifiedDriverAdjustments:1,driverEarningMismatches:0,
+        driverAccrualMismatches:0,driverBatchLiabilityMismatch:0,sellerLiabilityMismatches:0},
+      totals:{driverAccruedPayable:'0',driverBatchedPayable:'0',driverCompensationCost:'80000',
+        bankRecordedNet:(-BigInt(billable)-80000n).toString()}});
+
   });
 
   it('keeps proof customer-only and completes and credits exactly once', async () => {

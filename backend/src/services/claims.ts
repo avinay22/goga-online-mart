@@ -3,6 +3,7 @@ import type { Pool, PoolClient } from 'pg';
 import { z } from 'zod';
 import { HttpError } from '../errors.js';
 import { postLedger } from './ledger.js';
+import { reserveAllocatedClaim } from './financial-ledger.js';
 import { transaction } from './dispatch.js';
 
 export const claimKind = z.enum(['missing_item','damaged']);
@@ -162,9 +163,11 @@ export async function decideIssue(c:PoolClient,id:string,actor:string,body:Decis
     VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$10) RETURNING id`,
     [issue.order_id,item.shop_order_id,item.id,payments[0].id,amount.toString(),issue.claim_kind,
      refundBearer,issue.reporter_id,actor,now,id])).rows[0];
-  // Use the existing refund ledger reservation/payment posting model. Bearer is a separate settlement attribute.
-  await postLedger(c,{kind:'claim_refund_reserved',orderId:issue.order_id,key:'claim:'+id,
-    debit:'ORDER_HOLD',credit:'CUSTOMER_REFUND_PAYABLE',amountPaise:Number(amount)});
+  // Allocated orders charge the selected bearer. Unallocated historical or
+  // exceptional orders retain the prior reservation and are flagged for review.
+  if(!await reserveAllocatedClaim(c,issue.order_id,id,item.shop_order_id,refundBearer,amount))
+    await postLedger(c,{kind:'claim_refund_reserved',orderId:issue.order_id,key:'claim:'+id,
+      debit:'ORDER_HOLD',credit:'CUSTOMER_REFUND_PAYABLE',amountPaise:Number(amount)});
   await c.query(`UPDATE issue_reports SET status='approved',bearer=$2,decided_by=$3,decided_at=$4,
     approved_qty=$5,refund_paise=$6 WHERE id=$1`,[id,body.bearer,actor,now,quantity,amount.toString()]);
   return {...body,approvedQuantity:quantity,refundId:refund.id,amountPaise:amount.toString(),refundBearer};

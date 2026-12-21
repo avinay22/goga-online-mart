@@ -1136,6 +1136,22 @@ head?: never;
 patch?: never;
 trace?: never;
 };
+"/admin/reports/financial-reconciliation": {
+parameters: {
+query?: never;
+header?: never;
+path?: never;
+cookie?: never;
+};
+get: operations["getAdminReportsFinancialReconciliation"];
+put?: never;
+post?: never;
+delete?: never;
+options?: never;
+head?: never;
+patch?: never;
+trace?: never;
+};
 "/admin/reports/daily": {
 parameters: {
 query?: never;
@@ -5711,6 +5727,70 @@ created_at: string;
 };
 };
 400: components["responses"]["Error400"];
+401: components["responses"]["Error401"];
+403: components["responses"]["Error403"];
+429: components["responses"]["Error429"];
+500: components["responses"]["Error500"];
+};
+};
+getAdminReportsFinancialReconciliation: {
+parameters: {
+query?: never;
+header?: never;
+path?: never;
+cookie?: never;
+};
+requestBody?: never;
+responses: {
+200: {
+headers: {
+[name: string]: unknown;
+};
+content: {
+"application/json": {
+internalOk: boolean;
+externalBankReconciled: false;
+taxReviewRequired: true;
+checks: {
+emptyTransactions: number;
+unbalancedTransactions: number;
+unallocatedCompletedOrders: number;
+terminalOrNegativeHolds: number;
+captureMismatches: number;
+refundMismatches: number;
+sellerPaymentMismatches: number;
+driverEarningMismatches: number;
+unclassifiedDriverAdjustments: number;
+legacyDriverPayouts: number;
+sellerLiabilityMismatches: number;
+driverAccrualMismatches: number;
+refundLiabilityMismatch: number;
+driverBatchLiabilityMismatch: number;
+orderAllocationMismatches: number;
+driverBatchJournalMismatches: number;
+claimReservationMismatches: number;
+};
+totals: {
+gatewayClearing: string;
+bankRecordedNet: string;
+orderHold: string;
+refundPayable: string;
+expectedRefundPayable: string;
+sellerPayable: string;
+driverAccruedPayable: string;
+driverBatchedPayable: string;
+expectedDriverBatchedPayable: string;
+bookedGst: string;
+platformFeeIncome: string;
+commissionIncome: string;
+deliveryFeeIncome: string;
+driverCompensationCost: string;
+platformClaimCost: string;
+deliveryContribution: string;
+};
+};
+};
+};
 401: components["responses"]["Error401"];
 403: components["responses"]["Error403"];
 429: components["responses"]["Error429"];

@@ -387,6 +387,11 @@ export const routes = [
   ],
   [
     "GET",
+    "/admin/reports/financial-reconciliation",
+    "AdminBearer"
+  ],
+  [
+    "GET",
     "/admin/reports/daily",
     "AdminBearer"
   ],

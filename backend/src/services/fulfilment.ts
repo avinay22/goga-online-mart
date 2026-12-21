@@ -2,6 +2,7 @@ import { hmacSha256Hex, safeEqualHex } from './crypto.js';
 import type { Pool, PoolClient } from 'pg';
 import type { AuthContext } from '../middleware/auth.js';
 import { conflict, transaction, verifyDriver } from './dispatch.js';
+import { accrueDriverEarning, allocateDeliveredOrder } from './financial-ledger.js';
 
 // Also called after a remaining seller cancels during a multi-shop pickup.
 export async function depart(c: PoolClient, order: string) {
@@ -169,11 +170,13 @@ export async function deliver(
         [de.id, trip, a.userId, now],
       )
     ).rows[0];
-    await c.query(
+    const earning= (await c.query(
       `INSERT INTO driver_earnings(driver_id,delivery_attempt_id,trip_id,kind,amount_paise,created_at)
- VALUES($1,$2,$3,'delivery',$4,$5)`,
+ VALUES($1,$2,$3,'delivery',$4,$5) RETURNING id`,
       [a.userId, attempt.id, trip, de.driver_earning_paise, now],
-    );
+    )).rows[0];
+    await accrueDriverEarning(c,earning.id);
+    await allocateDeliveredOrder(c,de.order_id);
     return true;
   });
   // Throw only after committing the failed attempt.

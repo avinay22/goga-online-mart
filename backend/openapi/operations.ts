@@ -895,6 +895,17 @@ route(
   }),
   { query: page },
 );
+route('get /admin/reports/financial-reconciliation','Reconcile internal V1 financial ledger',finance,
+  obj({internalOk:bool,externalBankReconciled:z.literal(false),taxReviewRequired:z.literal(true),
+    checks:obj({emptyTransactions:n,unbalancedTransactions:n,unallocatedCompletedOrders:n,terminalOrNegativeHolds:n,
+      captureMismatches:n,refundMismatches:n,sellerPaymentMismatches:n,driverEarningMismatches:n,
+      unclassifiedDriverAdjustments:n,legacyDriverPayouts:n,sellerLiabilityMismatches:n,driverAccrualMismatches:n,
+      refundLiabilityMismatch:n,driverBatchLiabilityMismatch:n,orderAllocationMismatches:n,driverBatchJournalMismatches:n,claimReservationMismatches:n}),
+    totals:obj({gatewayClearing:money,bankRecordedNet:money,orderHold:money,refundPayable:money,expectedRefundPayable:money,
+      sellerPayable:money,driverAccruedPayable:money,driverBatchedPayable:money,expectedDriverBatchedPayable:money,
+      bookedGst:money,platformFeeIncome:money,commissionIncome:money,deliveryFeeIncome:money,
+      driverCompensationCost:money,platformClaimCost:money,deliveryContribution:money})}),
+  {note:'Internal ledger only, all amounts integer paise. Historical/unclassified events are flagged; does not certify external bank matching or tax treatment.'});
 route(
   'get /admin/reports/daily',
   'Review daily collections in India time',

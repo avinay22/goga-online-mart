@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { adminGuard } from '../middleware/admin.js';
 import { HttpError } from '../errors.js';
 import { auditedChange, page } from './admin-reviews.js';
+import { reconcileFinancialLedger } from '../services/financial-ledger.js';
 
 const grams = z.number().int().positive().max(2147483647);
 export const deliveryRule = z.discriminatedUnion('deliveryClass', [
@@ -115,6 +116,10 @@ export function registerReporting(
         )
       ).rows,
     };
+  });
+  app.get('/admin/reports/financial-reconciliation', finance, async (_req,reply) => {
+    reply.header('Cache-Control','private, no-store');
+    return reconcileFinancialLedger(pool);
   });
   app.get('/admin/reports/daily', finance, async (req) => {
     const { date } = z

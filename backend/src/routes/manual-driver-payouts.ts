@@ -1,3 +1,4 @@
+import { reclassifyDriverBatch } from '../services/financial-ledger.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Pool, PoolClient } from 'pg';
 import { createCipheriv, createDecipheriv, randomBytes, randomUUID } from 'node:crypto';
@@ -146,6 +147,7 @@ export async function runManualDriverPayouts(pool: Pool,now: Date) {
           [id,earnings.rows.map(r=>r.id)]);
         if (assigned.rowCount!==v.count) throw new Error('Driver statement changed during preparation');
         await post(c,id,null,v.net,false);
+        await reclassifyDriverBatch(c,id,row.driverId);
         await c.query("INSERT INTO audit_logs(entity_type,entity_id,action,after_data) VALUES('payout',$1,'driver.manual_prepare',$2)",[id,{ net:v.net, destinationId:dest.id, minimum:currentMinimum }]);
         return true;
       });

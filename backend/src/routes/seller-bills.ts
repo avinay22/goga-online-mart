@@ -5,6 +5,7 @@ import { adminGuard } from '../middleware/admin.js';
 import { HttpError } from '../errors.js';
 import { auditedChange, page } from './admin-reviews.js';
 import { generateSellerBills, reconcileSellerBills } from '../services/seller-bills.js';
+import { recordSellerPayment } from '../services/financial-ledger.js';
 
 const money = z.string().regex(/^[1-9]\d*$/);
 // What the bank or UPI app shows after the transfer.
@@ -99,6 +100,7 @@ export function registerSellerBills(app: FastifyInstance, pool: Pool, pepper: st
         if ((e as { code?: string }).code === '23505') throw new HttpError(409, 'This reference is already recorded on another bill.');
         throw e;
       }
+      await recordSellerPayment(c,id,bill.owner_user_id,bill.net_paise,actor);
       return { status: 'paid', net: bill.net_paise, reference: body.reference, repeated: false };
     });
   });
