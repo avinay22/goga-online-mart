@@ -1,83 +1,159 @@
 import { NextRequest, NextResponse } from "next/server";
 import { routes } from "@/lib/nijomart/routes";
 
-const sessions = new Set([
+const sessionPaths = new Set([
   "/auth/otp/verify",
   "/driver/login",
   "/driver/login/pin",
   "/admin/auth/login",
   "/admin/auth/reauthenticate",
 ]);
-const reply = (body: unknown, status: number) =>
-  NextResponse.json(body, { status, headers: { "Cache-Control": "private, no-store" } });
+const logoutPaths = new Set(["/auth/logout", "/admin/auth/logout"]);
+const loopback = new Set(["127.0.0.1", "localhost", "[::1]"]);
+const maxBodyBytes = 1024 * 1024;
+const maxReplyBytes = 8 * 1024 * 1024;
+
+function reply(body: unknown, status: number) {
+  const headers = { "Cache-Control": "private, no-store" };
+  if (status === 204 || status === 205) return new NextResponse(null, { status, headers });
+  return NextResponse.json(body, { status, headers });
+}
 const denied = () => reply({ error: "Not found" }, 404);
 type Context = { params: Promise<{ route: string[] }> };
-async function bridge(request: NextRequest, context: Context) {
+type BridgeConfig = { production: boolean; origin: URL; api: URL };
+
+function originOnly(value: string | undefined): URL | undefined {
+  if (!value) return;
+  try {
+    const url = new URL(value);
+    if (!["http:", "https:"].includes(url.protocol) || url.username || url.password ||
+        url.pathname !== "/" || url.search || url.hash) return;
+    return url;
+  } catch { return; }
+}
+
+function config(request: NextRequest): BridgeConfig | undefined {
   const host = request.headers.get("host") ?? "";
-  if (
-    process.env.NODE_ENV !== "development" ||
-    !/^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(host)
-  )
-    return denied();
+  if (process.env.NODE_ENV === "development") {
+    if (!/^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(host)) return;
+    const origin = originOnly(request.nextUrl.protocol + "//" + host);
+    const api = originOnly(process.env.NIJOMART_API_ORIGIN || "http://127.0.0.1:4000");
+    if (!origin || !api || !loopback.has(api.hostname)) return;
+    return { production: false, origin, api };
+  }
+  // Production must be explicitly configured. Never derive the public origin from
+  // Host, X-Forwarded-Host, X-Forwarded-Proto or another request-controlled header.
+  if (process.env.NODE_ENV !== "production" ||
+      process.env.NIJOMART_WEB_BRIDGE_ENABLED !== "true") return;
+  const origin = originOnly(process.env.NIJOMART_WEB_ORIGIN);
+  const api = originOnly(process.env.NIJOMART_API_ORIGIN);
+  if (!origin || origin.protocol !== "https:" || host.toLowerCase() !== origin.host ||
+      !api || api.origin === origin.origin ||
+      (api.protocol !== "https:" && !loopback.has(api.hostname))) return;
+  return { production: true, origin, api };
+}
+
+class BodyTooLarge extends Error {}
+async function boundedText(stream: ReadableStream<Uint8Array> | null, max: number) {
+  if (!stream) return "";
+  const reader = stream.getReader();
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  let size = 0, text = "";
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > max) { await reader.cancel(); throw new BodyTooLarge(); }
+      text += decoder.decode(value, { stream: true });
+    }
+    return text + decoder.decode();
+  } finally { reader.releaseLock(); }
+}
+
+async function bridge(request: NextRequest, context: Context) {
+  const settings = config(request);
+  if (!settings) return denied();
   const origin = request.headers.get("origin");
-  if ((request.method !== "GET" || origin) && origin !== request.nextUrl.protocol + "//" + host)
+  if ((request.method !== "GET" || origin !== null) && origin !== settings.origin.origin ||
+      request.headers.get("sec-fetch-site") === "cross-site")
     return reply({ error: "Origin mismatch" }, 403);
   const parts = (await context.params).route;
-  if (parts.some((x) => !/^[a-zA-Z0-9_-][a-zA-Z0-9._-]*$/.test(x))) return denied();
+  if (!parts.length || parts.some(x => !/^[a-zA-Z0-9_-][a-zA-Z0-9._-]*$/.test(x))) return denied();
   const path = "/" + parts.join("/");
   const match = routes.find(([verb, template]) => {
     const pieces = template.slice(1).split("/");
-    return (
-      verb === request.method &&
-      pieces.length === parts.length &&
-      pieces.every((p, i) => p.startsWith("{") || p === parts[i])
-    );
+    return verb === request.method && pieces.length === parts.length &&
+      pieces.every((p, i) => p.startsWith("{") || p === parts[i]);
   });
-  if (!match) return denied();
+  // The generated allowlist does not expose gateway webhooks or the database.
+  if (!match || !["public", "DeviceBearer", "AdminBearer"].includes(match[2])) return denied();
   const isAdmin = match[2] === "AdminBearer" || path === "/admin/auth/login";
-  const name = isAdmin ? "nm_admin" : "nm_device";
+  const name = (settings.production ? "__Secure-" : "") + (isAdmin ? "nm_admin" : "nm_device");
   const headers = new Headers();
   const token = request.cookies.get(name)?.value;
-  if (match[2] !== "public" && token) headers.set("Authorization", "Bearer " + token);
+  if (match[2] !== "public") {
+    if (!token) return reply({ error: "Unauthorized" }, 401);
+    headers.set("Authorization", "Bearer " + token);
+  }
   const key = request.headers.get("idempotency-key");
-  if (key && path === "/orders") headers.set("Idempotency-Key", key);
+  if (key && path === "/orders" && request.method === "POST") headers.set("Idempotency-Key", key);
+  // Do not copy cookies, authorization, forwarded client IPs or arbitrary headers.
+  let body: string | undefined;
+  if (request.method !== "GET") {
+    try {
+      const length = request.headers.get("content-length");
+      if (length && Number(length) > maxBodyBytes) return reply({ error: "Request too large" }, 413);
+      body = await boundedText(request.body, maxBodyBytes) || undefined;
+      if (body) {
+        if (!/^application\/json(?:\s*;.*)?$/i.test(request.headers.get("content-type") || ""))
+          return reply({ error: "Expected JSON" }, 415);
+        JSON.parse(body);
+        headers.set("Content-Type", "application/json");
+      }
+    } catch (error) {
+      return error instanceof BodyTooLarge ? reply({ error: "Request too large" }, 413) :
+        reply({ error: "Invalid JSON" }, 400);
+    }
+  }
   try {
-    const api = new URL(process.env.NIJOMART_API_ORIGIN || "http://127.0.0.1:4000");
-    if (
-      !["127.0.0.1", "localhost", "[::1]"].includes(api.hostname) ||
-      !["http:", "https:"].includes(api.protocol)
-    )
-      return denied();
-    const body = request.method === "GET" ? undefined : (await request.text()) || undefined;
-    if (body) headers.set("Content-Type", "application/json");
-    const upstream = await fetch(api.origin + path + request.nextUrl.search, {
-      method: request.method,
-      headers,
-      body,
-      cache: "no-store",
-      redirect: "error",
-      signal: AbortSignal.timeout(25000),
+    const upstream = await fetch(settings.api.origin + path + request.nextUrl.search, {
+      method: request.method, headers, body,
+      cache: "no-store", redirect: "error", signal: AbortSignal.timeout(25000),
     });
-    const data = await upstream.json();
-    const login = sessions.has(path) && upstream.ok;
-    const bearer = login ? data.token : undefined;
-    if (login) delete data.token;
+    if (upstream.status >= 500) return reply({ error: "Service temporarily unavailable" }, 502);
+    const login = sessionPaths.has(path) && upstream.ok;
+    const data = upstream.status === 204 || upstream.status === 205 ? null :
+      JSON.parse(await boundedText(upstream.body, maxReplyBytes));
+    let bearer: string | undefined;
+    let expires: Date | undefined;
+    if (login) {
+      if (!data || typeof data !== "object" || typeof data.token !== "string" ||
+          !/^[A-Za-z0-9._~-]{16,512}$/.test(data.token) ||
+          typeof data.expiresAt !== "string") return reply({ error: "Invalid session response" }, 502);
+      bearer = data.token;
+      expires = new Date(data.expiresAt);
+      if (!Number.isFinite(expires.getTime()) || expires.getTime() <= Date.now())
+        return reply({ error: "Invalid session response" }, 502);
+      delete data.token;
+    }
     const result = reply(data, upstream.status);
-    const retry = upstream.headers.get("retry-after");
-    if (retry) result.headers.set("Retry-After", retry);
+    for (const header of ["Retry-After", "X-RateLimit-Limit", "X-RateLimit-Remaining"]) {
+      const value = upstream.headers.get(header);
+      if (value) result.headers.set(header, value);
+    }
     const cookie = {
-      httpOnly: true,
-      sameSite: "strict" as const,
-      secure: request.nextUrl.protocol === "https:",
+      httpOnly: true, sameSite: "strict" as const,
+      secure: settings.production || settings.origin.protocol === "https:",
       path: "/api/nijomart",
     };
-    if (login && bearer)
-      result.cookies.set(name, bearer, { ...cookie, expires: new Date(data.expiresAt) });
-    if (path.endsWith("/logout") && (upstream.ok || upstream.status === 401))
+    if (bearer && expires) result.cookies.set(name, bearer, { ...cookie, expires });
+    if (logoutPaths.has(path) && (upstream.ok || upstream.status === 401))
       result.cookies.set(name, "", { ...cookie, maxAge: 0 });
     return result;
   } catch {
-    return reply({ error: "Cannot reach the local NijoMart API. Check port 4000." }, 502);
+    // Never disclose an internal address, credential, redirect or exception.
+    return reply({ error: "Service temporarily unavailable" }, 502);
   }
 }
 export { bridge as GET, bridge as POST, bridge as PATCH, bridge as PUT, bridge as DELETE };

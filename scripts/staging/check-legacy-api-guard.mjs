@@ -15,7 +15,7 @@ async function walk(dir) {
     if(entry.isDirectory()) {await walk(p);continue;}
     if(entry.name!=='route.ts') continue;
     const path='/api/'+relative(api,dirname(p)).split(sep).join('/');
-    if(path.startsWith('/api/nijomart/')) continue; // Modern bridge has independent dev-only auth gate.
+    if(path.startsWith('/api/nijomart/')) continue; // Modern bridge has its own explicit production configuration gate.
     const source=await readFile(p,'utf8');
     assert.match(source,/import \{ blockLegacyApi \} from "@\/lib\/nijomart\/legacy-api-guard";/,path);
     const all=[...source.matchAll(/export\s+async\s+function\s+(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\([^)]*\)\s*\{/g)];
