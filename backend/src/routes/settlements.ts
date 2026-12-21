@@ -37,6 +37,7 @@ const candidates = `SELECT driver_id AS "driverId",cutoff,due,count(*)::int AS c
  WHERE e.created_at<=cutoff AND e.payout_id IS NULL
  AND NOT EXISTS(SELECT 1 FROM payouts p WHERE p.simulated AND p.owner_user_id=e.driver_id AND p.cutoff_at=cutoff)
  AND NOT EXISTS(SELECT 1 FROM payouts p WHERE p.manual_driver AND p.owner_user_id=e.driver_id)
+ AND NOT EXISTS(SELECT 1 FROM driver_offboarding_requests r WHERE r.driver_id=e.driver_id AND r.status IN ('requested','approved','closed'))
  AND ($2::uuid IS NULL OR driver_id=$2) GROUP BY driver_id,cutoff,due ORDER BY driver_id`;
 
 async function requireVerifiedDestination(c: PoolClient, driverId: string, now: Date) {

@@ -936,6 +936,36 @@ describe('seller order lifecycle (real Postgres)', () => {
     const collect = () => d.post('stops/' + trip.stops[0].id + '/pickup');
     return { o, d, trip, collect };
   }
+  it('stops stale offer acceptance when offboarding is requested but allows an already assigned delivery to finish',async()=>{
+    const o=await prepare();
+    expect((await call(o.id,'accept')).statusCode).toBe(200);
+    const d=await courier(1),other=await courier(2,0.0002);
+    await tick();
+    const stale=(await d.work()).offers[0],offer=(await other.work()).offers[0];
+    expect(stale).toBeTruthy();expect(offer).toBeTruthy();
+    const quit=await d.post('offboarding',{reason:'Fixture driver requests closure'});
+    expect(quit.statusCode,quit.body).toBe(200);
+    expect((await d.work()).offers).toHaveLength(0);
+    expect((await d.post('offers/'+stale.id+'/accept')).statusCode).toBe(409);
+    expect((await other.post('offers/'+offer.id+'/accept')).statusCode).toBe(200);
+    const trip=(await other.work()).active;
+    const activeQuit=await other.post('offboarding',{reason:'Finish current trip only'});
+    expect(activeQuit.statusCode,activeQuit.body).toBe(200);
+    const admin=await reviewer(),path='/admin/driver-offboarding/'+activeQuit.json().id+'/decision';
+    const approval=()=>request(path,'POST',{action:'approve',reason:'Operations clearance checked'},admin);
+    expect((await approval()).statusCode).toBe(409);
+    expect((await other.locate()).statusCode).toBe(200);
+    expect((await call(o.id,'ready')).statusCode).toBe(200);
+    expect((await other.post('stops/'+trip.stops[0].id+'/pickup')).statusCode).toBe(200);
+    const code=(await request('/orders/'+o.orderId+'/delivery-code','POST')).json().code;
+    expect((await other.post('trips/'+trip.id+'/deliver',{code})).statusCode).toBe(200);
+    expect((await other.work()).active).toBeNull();
+    expect((await other.locate()).statusCode).toBe(409);
+    const approved=await approval();
+    expect(approved.statusCode,approved.body).toBe(200);
+    const statement=await request('/driver/offboarding','GET',undefined,other.headers);
+    expect(statement.json()).toMatchObject({latest:{status:'approved'},balance:{activeTrips:0,unbatchedNet:trip.payPaise}});
+  });
   it('serializes overlapping release and pickup without orphaning a paid delivery', async()=>{
     const { o,d,trip,collect }=await assigned();
     expect((await call(o.id,'ready')).statusCode).toBe(200);

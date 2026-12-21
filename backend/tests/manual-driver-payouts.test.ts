@@ -55,6 +55,71 @@ describe('manual driver payout pilot (real Postgres, no transfers)',()=>{
   }
   const step=(p:{id:string,destinationId:string,expectedNet:string},action:string,extras:object={})=>req('POST',base+'/'+p.id+'/decision',adminToken,{action,expectedNet:p.expectedNet,destinationId:p.destinationId,...extras});
   async function reconciled(){const r=await req('GET',base+'/reconciliation',adminToken);expect(r.statusCode,r.body).toBe(200);return r.json()}
+
+  it('requests closure, blocks new availability immediately, isolates requests, and allows withdrawal',async()=>{
+    const point={lat:27.4,lng:94.2,accuracyM:10,capturedAt:new Date(now).toISOString(),mocked:false};
+    expect((await req('PUT','/driver/availability',driverToken,point)).statusCode).toBe(200);
+    const requested=await req('POST','/driver/offboarding',driverToken,{reason:'Fixture driver requests closure'});
+    expect(requested.statusCode,requested.body).toBe(200);
+    const id=requested.json().id;
+    expect((await req('GET','/driver/availability',driverToken)).json().online).toBe(false);
+    expect((await req('PUT','/driver/availability',driverToken,point)).statusCode).toBe(409);
+    expect((await req('POST','/driver/offboarding',driverToken,{reason:'Duplicate fixture request'})).statusCode).toBe(409);
+    expect((await req('GET','/driver/offboarding',otherToken)).json().latest).toBeNull();
+    expect((await req('POST','/driver/offboarding/'+id+'/withdraw',otherToken,{reason:'Not my request'})).statusCode).toBe(404);
+    expect((await req('POST','/admin/driver-offboarding/'+id+'/decision',driverToken,{action:'approve',reason:'Not an administrator'})).statusCode).toBe(403);
+    expect((await req('POST','/driver/offboarding/'+id+'/withdraw',driverToken,{reason:'Fixture changed plans'})).statusCode).toBe(200);
+    expect((await req('GET','/driver/availability',driverToken)).json().online).toBe(false);
+    expect((await req('PUT','/driver/availability',driverToken,point)).statusCode).toBe(200);
+  });
+  it('permits only approved, verified, explicit final payouts below ₹800; closes without deleting account or earnings',async()=>{
+    await earning(35000);await earning(-5000);
+    expect(await runManualDriverPayouts(db.pool,new Date(now))).toEqual({created:0,failed:0});
+    const d=await submit();
+    const request=await req('POST','/driver/offboarding',driverToken,{reason:'Fixture driver leaves pilot'});
+    expect(request.statusCode,request.body).toBe(200);
+    const id=request.json().id,root='/admin/driver-offboarding/'+id;
+    const final={expectedNet:'30000',destinationId:d,reason:'Approved final settlement'};
+    const close={expectedNet:'0',reason:'All driver earnings reconciled'};
+    expect((await req('POST',root+'/final-payout',adminToken,final)).statusCode).toBe(409);
+    const approved=await req('POST',root+'/decision',adminToken,{action:'approve',reason:'Operations clearance complete'});
+    expect(approved.statusCode,approved.body).toBe(200);
+    expect((await req('POST',root+'/close',adminToken,close)).statusCode).toBe(409);
+    expect((await req('POST',root+'/final-payout',adminToken,final)).statusCode).toBe(409);
+    await verify(d);
+    expect((await req('POST',root+'/final-payout',adminToken,{...final,expectedNet:'30001'})).statusCode).toBe(409);
+    const attempts=await Promise.all([req('POST',root+'/final-payout',adminToken,final),req('POST',root+'/final-payout',adminToken,final)]);
+    expect(attempts.map(r=>r.statusCode).sort(),attempts.map(r=>r.body).join(' ')).toEqual([200,409]);
+    const p=attempts.find(r=>r.statusCode===200)!.json();
+    expect(p).toMatchObject({net:'30000',status:'ready',offboardingRequestId:id,destinationId:d});
+    expect((await req('POST',root+'/close',adminToken,close)).statusCode).toBe(409);
+    const payment={id:p.id,destinationId:d,expectedNet:'30000'};
+    expect((await step(payment,'begin')).statusCode).toBe(200);
+    expect((await req('POST',root+'/close',adminToken,close)).statusCode).toBe(409);
+    const paid=await step(payment,'pay',{reference:'BANKFINAL001',transferredAt:new Date(now).toISOString(),confirmedExternalPayment:true});
+    expect(paid.statusCode,paid.body).toBe(200);
+    const closed=await req('POST',root+'/close',adminToken,close);
+    expect(closed.statusCode,closed.body).toBe(200);
+    const archive=await req('GET','/driver/offboarding',driverToken);
+    expect(archive.statusCode,archive.body).toBe(200);
+    expect(archive.json()).toMatchObject({profileStatus:'removed',latest:{id,status:'closed'},balance:{unbatchedNet:'0',unpaidBatches:0},statements:[{id:p.id,status:'paid',reference:'BANKFINAL001',offboardingRequestId:id}]});
+    expect((await db.pool.query('SELECT is_active,deleted_at FROM users WHERE id=$1',[driverId])).rows[0]).toEqual({is_active:true,deleted_at:null});
+    expect((await db.pool.query('SELECT count(*)::int AS n FROM driver_earnings WHERE payout_id=$1',[p.id])).rows[0].n).toBe(2);
+    expect((await req('POST','/driver/offboarding',driverToken,{reason:'Closed profile cannot restart'})).statusCode).toBe(409);
+    expect(await reconciled()).toMatchObject({ok:true});
+  });
+  it('blocks ordinary batches once approved and requires fresh admin verification, with no automatic forfeiture',async()=>{
+    const d=await submit();await verify(d);await earning(90000);
+    const requested=await req('POST','/driver/offboarding',driverToken,{reason:'Fixture closure request'});
+    const id=requested.json().id,root='/admin/driver-offboarding/'+id;
+    expect((await req('POST',root+'/decision',adminToken,{action:'approve',reason:'Operations cleared'})).statusCode).toBe(200);
+    expect(await runManualDriverPayouts(db.pool,new Date(now))).toEqual({created:0,failed:0});
+    expect((await list()).pending[0]).toMatchObject({net:'90000',eligible:false,blocked:true});
+    await db.pool.query("UPDATE admin_sessions SET verified_at=$1 WHERE user_id=$2",[new Date(now-3600000),adminId]);
+    expect((await req('POST',root+'/final-payout',adminToken,{expectedNet:'90000',destinationId:d,reason:'Fresh finance approval required'})).statusCode).toBe(403);
+    expect((await req('POST',root+'/close',adminToken,{expectedNet:'0',reason:'Not paid yet'})).statusCode).toBe(403);
+    expect((await req('GET','/driver/offboarding',driverToken)).json().balance.unbatchedNet).toBe('90000');
+  });
   it('keeps bank data encrypted, masked and isolated; fresh Finance details are audited',async()=>{
     const d=await submit();
     const raw=(await db.pool.query('SELECT * FROM payout_accounts WHERE id=$1',[d])).rows[0];

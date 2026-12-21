@@ -1105,6 +1105,20 @@ route('post /admin/driver-payouts/run','Prepare eligible daily driver statements
 route('post /admin/driver-payouts/{id}/decision','Reserve, record, fail, retry or rebind a manual payout',finance,manualResult,{body:manual.payoutDecision,example:{action:'begin',expectedNet:'80000',destinationId:'a6489a7d-f855-4a2f-8552-98fd347b7341'},errors:[403,404,409],note:'Fresh verification and matching statement required. Begin only reserves; pay records an independently completed transfer. No provider calls.'});
 route('get /admin/driver-payouts/reconciliation','Check internal driver statement and ledger integrity',finance,obj({ok:bool,checks:obj({statement:n,ledger:n,destination:n}),legacy:n,wrongKind:n,transferPending:n,unbatched:obj({count:n,net:money}),batches:n}),{note:'No bank API: this is internal reconciliation, not independent confirmation of bank transfers.'});
 
+
+import * as offboarding from '../src/routes/driver-offboarding.js';
+const offboardingState=z.enum(['requested','approved','rejected','withdrawn','closed']);
+const offboardingBalance=obj({activeTrips:n,openProblems:n,openPenalties:n,pendingReturns:n,legacy:n,unpaidBatches:n,unbatchedCount:n,unbatchedNet:money});
+const offboardingRow={id,driverId:id,status:offboardingState,requestReason:str,requestedAt:time,decidedAt:maybeTime,decidedBy:id.nullable(),decisionReason:nullable,closedAt:maybeTime,closedBy:id.nullable(),closeReason:nullable};
+const offboardingResult=obj({id,status:offboardingState,reason:str});
+route('get /driver/offboarding','Read your own driver closure request and settlement balance',device,obj({profileStatus:str,latest:obj(offboardingRow).nullable(),balance:offboardingBalance,statements:list(obj({id,status:manualState,net:money,reference:nullable,paidAt:maybeTime,offboardingRequestId:id.nullable()}))}),{errors:[404],note:'Also accessible via the retained customer account after driver profile closure. No destination details.'});
+route('post /driver/offboarding','Request closure and stop new assignments',device,offboardingResult,{body:offboarding.offboardingRequest,errors:[404,409],note:'Existing deliveries continue. Does not delete the customer account or approve a financial transfer.'});
+route('post /driver/offboarding/{id}/withdraw','Withdraw your own unreviewed request',device,offboardingResult,{body:offboarding.offboardingRequest,errors:[404,409]});
+route('get /admin/driver-offboarding','Review driver closure requests and unpaid balance', 'Operations, Finance or Super Admin',list(obj({...offboardingRow,balance:offboardingBalance})),{query:page});
+route('post /admin/driver-offboarding/{id}/decision','Approve or reject an operational closure request',ops,offboardingResult,{body:offboarding.offboardingDecision,errors:[403,404,409],note:'Fresh Operations verification required; approval blocks until trips, problems, penalties and pending returns are resolved.'});
+route('post /admin/driver-offboarding/{id}/final-payout','Prepare a final manual statement for an approved closure',finance,obj({id,status:z.literal('ready'),net:money,destinationId:id,offboardingRequestId:id,reason:str}),{body:manual.finalDriverPayout,errors:[403,404,409],note:'Fresh Finance approval, exact positive balance and verified destination. Explicit below-minimum exception; no transfer is initiated.'});
+route('post /admin/driver-offboarding/{id}/close','Close driver profile after all statements reconcile',finance,obj({id,status:z.literal('closed'),reason:str,unbatchedNet:money,unbatchedCount:n}),{body:manual.closeDriverOffboarding,errors:[403,404,409],note:'Fresh Finance approval, zero unbatched net, no active work or unresolved payouts; customer account and history retained.'});
+
 import * as verification from '../src/routes/verification.js';
 const application=obj({id,name:nullable,emailVerified:bool,status:str,vehicle:str,registration:nullable,motor:bool,version:id,state:str,note:nullable,rating:nullable,ratings:n,completed:n,cancellations:n,
  documents:list(obj({id,type:str,expiry:nullable,verified:bool,alert:nullable}))});

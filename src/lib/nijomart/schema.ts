@@ -2192,6 +2192,102 @@ head?: never;
 patch?: never;
 trace?: never;
 };
+"/driver/offboarding": {
+parameters: {
+query?: never;
+header?: never;
+path?: never;
+cookie?: never;
+};
+get: operations["getDriverOffboarding"];
+put?: never;
+post: operations["postDriverOffboarding"];
+delete?: never;
+options?: never;
+head?: never;
+patch?: never;
+trace?: never;
+};
+"/driver/offboarding/{id}/withdraw": {
+parameters: {
+query?: never;
+header?: never;
+path?: never;
+cookie?: never;
+};
+get?: never;
+put?: never;
+post: operations["postDriverOffboardingByIdWithdraw"];
+delete?: never;
+options?: never;
+head?: never;
+patch?: never;
+trace?: never;
+};
+"/admin/driver-offboarding": {
+parameters: {
+query?: never;
+header?: never;
+path?: never;
+cookie?: never;
+};
+get: operations["getAdminDriverOffboarding"];
+put?: never;
+post?: never;
+delete?: never;
+options?: never;
+head?: never;
+patch?: never;
+trace?: never;
+};
+"/admin/driver-offboarding/{id}/decision": {
+parameters: {
+query?: never;
+header?: never;
+path?: never;
+cookie?: never;
+};
+get?: never;
+put?: never;
+post: operations["postAdminDriverOffboardingByIdDecision"];
+delete?: never;
+options?: never;
+head?: never;
+patch?: never;
+trace?: never;
+};
+"/admin/driver-offboarding/{id}/final-payout": {
+parameters: {
+query?: never;
+header?: never;
+path?: never;
+cookie?: never;
+};
+get?: never;
+put?: never;
+post: operations["postAdminDriverOffboardingByIdFinalPayout"];
+delete?: never;
+options?: never;
+head?: never;
+patch?: never;
+trace?: never;
+};
+"/admin/driver-offboarding/{id}/close": {
+parameters: {
+query?: never;
+header?: never;
+path?: never;
+cookie?: never;
+};
+get?: never;
+put?: never;
+post: operations["postAdminDriverOffboardingByIdClose"];
+delete?: never;
+options?: never;
+head?: never;
+patch?: never;
+trace?: never;
+};
 "/driver/verification": {
 parameters: {
 query?: never;
@@ -8592,6 +8688,309 @@ batches: number;
 };
 401: components["responses"]["Error401"];
 403: components["responses"]["Error403"];
+429: components["responses"]["Error429"];
+500: components["responses"]["Error500"];
+};
+};
+getDriverOffboarding: {
+parameters: {
+query?: never;
+header?: never;
+path?: never;
+cookie?: never;
+};
+requestBody?: never;
+responses: {
+200: {
+headers: {
+[name: string]: unknown;
+};
+content: {
+"application/json": {
+profileStatus: string;
+latest: {
+id: string;
+driverId: string;
+status: "requested" | "approved" | "rejected" | "withdrawn" | "closed";
+requestReason: string;
+requestedAt: string;
+decidedAt: string | null;
+decidedBy: string | null;
+decisionReason: string | null;
+closedAt: string | null;
+closedBy: string | null;
+closeReason: string | null;
+} | null;
+balance: {
+activeTrips: number;
+openProblems: number;
+openPenalties: number;
+pendingReturns: number;
+legacy: number;
+unpaidBatches: number;
+unbatchedCount: number;
+unbatchedNet: string;
+};
+statements: {
+id: string;
+status: "ready" | "failed" | "paid" | "transfer_pending";
+net: string;
+reference: string | null;
+paidAt: string | null;
+offboardingRequestId: string | null;
+}[];
+};
+};
+};
+401: components["responses"]["Error401"];
+403: components["responses"]["Error403"];
+404: components["responses"]["Error404"];
+429: components["responses"]["Error429"];
+500: components["responses"]["Error500"];
+};
+};
+postDriverOffboarding: {
+parameters: {
+query?: never;
+header?: never;
+path?: never;
+cookie?: never;
+};
+requestBody: {
+content: {
+"application/json": {
+reason: string;
+};
+};
+};
+responses: {
+200: {
+headers: {
+[name: string]: unknown;
+};
+content: {
+"application/json": {
+id: string;
+status: "requested" | "approved" | "rejected" | "withdrawn" | "closed";
+reason: string;
+};
+};
+};
+400: components["responses"]["Error400"];
+401: components["responses"]["Error401"];
+403: components["responses"]["Error403"];
+404: components["responses"]["Error404"];
+409: components["responses"]["Error409"];
+429: components["responses"]["Error429"];
+500: components["responses"]["Error500"];
+};
+};
+postDriverOffboardingByIdWithdraw: {
+parameters: {
+query?: never;
+header?: never;
+path: {
+id: string;
+};
+cookie?: never;
+};
+requestBody: {
+content: {
+"application/json": {
+reason: string;
+};
+};
+};
+responses: {
+200: {
+headers: {
+[name: string]: unknown;
+};
+content: {
+"application/json": {
+id: string;
+status: "requested" | "approved" | "rejected" | "withdrawn" | "closed";
+reason: string;
+};
+};
+};
+400: components["responses"]["Error400"];
+401: components["responses"]["Error401"];
+403: components["responses"]["Error403"];
+404: components["responses"]["Error404"];
+409: components["responses"]["Error409"];
+429: components["responses"]["Error429"];
+500: components["responses"]["Error500"];
+};
+};
+getAdminDriverOffboarding: {
+parameters: {
+query?: {
+limit?: number;
+offset?: number;
+};
+header?: never;
+path?: never;
+cookie?: never;
+};
+requestBody?: never;
+responses: {
+200: {
+headers: {
+[name: string]: unknown;
+};
+content: {
+"application/json": {
+id: string;
+driverId: string;
+status: "requested" | "approved" | "rejected" | "withdrawn" | "closed";
+requestReason: string;
+requestedAt: string;
+decidedAt: string | null;
+decidedBy: string | null;
+decisionReason: string | null;
+closedAt: string | null;
+closedBy: string | null;
+closeReason: string | null;
+balance: {
+activeTrips: number;
+openProblems: number;
+openPenalties: number;
+pendingReturns: number;
+legacy: number;
+unpaidBatches: number;
+unbatchedCount: number;
+unbatchedNet: string;
+};
+}[];
+};
+};
+400: components["responses"]["Error400"];
+401: components["responses"]["Error401"];
+403: components["responses"]["Error403"];
+429: components["responses"]["Error429"];
+500: components["responses"]["Error500"];
+};
+};
+postAdminDriverOffboardingByIdDecision: {
+parameters: {
+query?: never;
+header?: never;
+path: {
+id: string;
+};
+cookie?: never;
+};
+requestBody: {
+content: {
+"application/json": {
+action: "approve" | "reject";
+reason: string;
+};
+};
+};
+responses: {
+200: {
+headers: {
+[name: string]: unknown;
+};
+content: {
+"application/json": {
+id: string;
+status: "requested" | "approved" | "rejected" | "withdrawn" | "closed";
+reason: string;
+};
+};
+};
+400: components["responses"]["Error400"];
+401: components["responses"]["Error401"];
+403: components["responses"]["Error403"];
+404: components["responses"]["Error404"];
+409: components["responses"]["Error409"];
+429: components["responses"]["Error429"];
+500: components["responses"]["Error500"];
+};
+};
+postAdminDriverOffboardingByIdFinalPayout: {
+parameters: {
+query?: never;
+header?: never;
+path: {
+id: string;
+};
+cookie?: never;
+};
+requestBody: {
+content: {
+"application/json": {
+expectedNet: string;
+destinationId: string;
+reason: string;
+};
+};
+};
+responses: {
+200: {
+headers: {
+[name: string]: unknown;
+};
+content: {
+"application/json": {
+id: string;
+status: "ready";
+net: string;
+destinationId: string;
+offboardingRequestId: string;
+reason: string;
+};
+};
+};
+400: components["responses"]["Error400"];
+401: components["responses"]["Error401"];
+403: components["responses"]["Error403"];
+404: components["responses"]["Error404"];
+409: components["responses"]["Error409"];
+429: components["responses"]["Error429"];
+500: components["responses"]["Error500"];
+};
+};
+postAdminDriverOffboardingByIdClose: {
+parameters: {
+query?: never;
+header?: never;
+path: {
+id: string;
+};
+cookie?: never;
+};
+requestBody: {
+content: {
+"application/json": {
+expectedNet: "0";
+reason: string;
+};
+};
+};
+responses: {
+200: {
+headers: {
+[name: string]: unknown;
+};
+content: {
+"application/json": {
+id: string;
+status: "closed";
+reason: string;
+unbatchedNet: string;
+unbatchedCount: number;
+};
+};
+};
+400: components["responses"]["Error400"];
+401: components["responses"]["Error401"];
+403: components["responses"]["Error403"];
+404: components["responses"]["Error404"];
+409: components["responses"]["Error409"];
 429: components["responses"]["Error429"];
 500: components["responses"]["Error500"];
 };

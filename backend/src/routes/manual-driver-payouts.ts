@@ -1,3 +1,4 @@
+import { lockOffboarding, offboardingBalance, offboardingParams, requireSettledBatches } from './driver-offboarding.js';
 import { reclassifyDriverBatch } from '../services/financial-ledger.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Pool, PoolClient } from 'pg';
@@ -25,6 +26,8 @@ export const destinationDecision = z.discriminatedUnion('action', [
   z.object({ action: z.literal('reject'), reason: text(5,250) }).strict(),
 ]);
 const expected = { expectedNet: money, destinationId: idSchema };
+export const finalDriverPayout = z.object({...expected,reason:text(5,500)}).strict();
+export const closeDriverOffboarding = z.object({expectedNet:z.literal('0'),reason:text(5,500)}).strict();
 export const payoutDecision = z.discriminatedUnion('action', [
   z.object({ action: z.literal('begin'), ...expected }).strict(),
   z.object({ action: z.literal('pay'), ...expected, reference, transferredAt: z.string().datetime(), confirmedExternalPayment: z.literal(true) }).strict(),
@@ -83,7 +86,8 @@ const candidates = ` SELECT e.driver_id AS "driverId",cutoff,due,count(*)::int A
  sum(amount_paise)::text AS net,
  (SELECT id FROM payout_accounts a WHERE a.owner_user_id=e.driver_id AND a.driver_manual AND a.is_active AND a.verified_at IS NOT NULL AND a.verified_at<=$1) AS "destinationId",
  EXISTS(SELECT 1 FROM payouts p WHERE p.owner_user_id=e.driver_id AND p.kind='driver' AND NOT p.manual_driver) AS legacy,
- EXISTS(SELECT 1 FROM payouts p WHERE p.owner_user_id=e.driver_id AND p.manual_driver AND (p.status<>'paid' OR p.cutoff_at=cutoff)) AS blocked
+ (EXISTS(SELECT 1 FROM payouts p WHERE p.owner_user_id=e.driver_id AND p.manual_driver AND (p.status<>'paid' OR p.cutoff_at=cutoff))
+ OR EXISTS(SELECT 1 FROM driver_offboarding_requests r WHERE r.driver_id=e.driver_id AND r.status IN ('approved','closed'))) AS blocked
  FROM driver_earnings e CROSS JOIN period WHERE e.payout_id IS NULL AND e.created_at<=cutoff
  AND ($2::uuid IS NULL OR e.driver_id=$2) GROUP BY e.driver_id,cutoff,due ORDER BY e.driver_id`;
 
@@ -290,6 +294,57 @@ export function registerManualDriverPayouts(app: FastifyInstance,pool: Pool,pepp
         }
       }
       return result(p);
+    });
+  });
+
+  app.post('/admin/driver-offboarding/:id/final-payout',write,async req=>{
+    requireEnabled();
+    const {id:requestId}=offboardingParams.parse(req.params),b=finalDriverPayout.parse(req.body);
+    const actor=req.auth!.userId,id=randomUUID(),now=new Date(clock());
+    return auditedChange(pool,actor,'payout',id,'driver.offboarding_final_prepare',async c=>{
+      const r=await lockOffboarding(c,requestId);
+      if(r.status!=='approved') conflict('Operations approval required.');
+      const uid=r.driver_id;
+      requireSettledBatches(await offboardingBalance(c,uid));
+      const dest=await activeDest(c,uid,now,true);
+      if(!dest || dest.id!==b.destinationId) conflict('Review the current verified destination.');
+      const earnings=(await c.query('SELECT id,amount_paise,created_at FROM driver_earnings WHERE driver_id=$1 AND payout_id IS NULL ORDER BY id FOR UPDATE',[uid])).rows;
+      if(earnings.some(e=>+e.created_at>+now)) conflict('Future-dated earnings need reconciliation.');
+      let gross=0n,deductions=0n;
+      for(const e of earnings){const a=BigInt(e.amount_paise);if(a>0n)gross+=a;else deductions-=a;}
+      const net=(gross-deductions).toString();
+      if(BigInt(net)<=0n || net!==b.expectedNet) conflict('Review the exact outstanding balance.');
+      if((await c.query('SELECT 1 FROM payouts WHERE owner_user_id=$1 AND manual_driver AND cutoff_at=$2',[uid,now])).rowCount)
+        conflict('A statement already exists at this cutoff. Refresh the review.');
+      await c.query(`INSERT INTO payouts(id,kind,owner_user_id,payout_account_id,cutoff_at,due_at,gross_paise,deductions_paise,net_paise,status,manual_driver,offboarding_request_id)
+        VALUES($1,'driver',$2,$3,$4,$4,$5,$6,$7,'ready',true,$8)`,[id,uid,dest.id,now,gross.toString(),deductions.toString(),net,requestId]);
+      const assigned=await c.query(`WITH assigned AS (UPDATE driver_earnings SET payout_id=$1 WHERE id=ANY($2::uuid[]) AND payout_id IS NULL RETURNING *)
+        INSERT INTO payout_lines(payout_id,ref_type,ref_id,amount_paise,note) SELECT $1,'driver_earning',id,amount_paise,kind FROM assigned`,[id,earnings.map(e=>e.id)]);
+      if(assigned.rowCount!==earnings.length) conflict('Earnings changed. Refresh the review.');
+      await post(c,id,actor,net,false);
+      await reclassifyDriverBatch(c,id,uid);
+      return {status:'ready',net,destinationId:dest.id,offboardingRequestId:requestId,reason:b.reason};
+    });
+  });
+  app.post('/admin/driver-offboarding/:id/close',write,async req=>{
+    const {id}=offboardingParams.parse(req.params),b=closeDriverOffboarding.parse(req.body),actor=req.auth!.userId,now=new Date(clock());
+    return auditedChange(pool,actor,'driver_offboarding',id,'admin.offboarding_close',async c=>{
+      const r=await lockOffboarding(c,id);
+      if(r.status!=='approved') conflict('Operations approval required.');
+      const uid=r.driver_id,balance=await offboardingBalance(c,uid);
+      requireSettledBatches(balance);
+      if(balance.unbatchedNet!=='0') conflict('Outstanding earnings or deductions must be reconciled before closure.');
+      const future=await c.query('SELECT 1 FROM driver_earnings WHERE driver_id=$1 AND payout_id IS NULL AND created_at>$2 LIMIT 1',[uid,now]);
+      if(future.rowCount) conflict('Future-dated earnings need review.');
+      const history=(await c.query('SELECT * FROM payouts WHERE owner_user_id=$1 AND manual_driver ORDER BY id FOR UPDATE',[uid])).rows;
+      for(const p of history) {
+        if(p.status!=='paid' || !p.utr_ref || !await statementOk(c,p) || !await ledgerOk(c,p,false) || !await ledgerOk(c,p,true))
+          conflict('Driver payment history must reconcile before closure.');
+      }
+      await c.query("UPDATE driver_offboarding_requests SET status='closed',closed_at=$2,closed_by=$3,close_reason=$4 WHERE id=$1",[id,now,actor,b.reason]);
+      await c.query("UPDATE driver_profiles SET status='removed',updated_at=$2,review_version=gen_random_uuid() WHERE user_id=$1",[uid,now]);
+      await c.query('DELETE FROM driver_locations_current WHERE driver_id=$1',[uid]);
+      return {status:'closed',reason:b.reason,unbatchedNet:balance.unbatchedNet,unbatchedCount:balance.unbatchedCount};
     });
   });
   app.get('/admin/driver-payouts/reconciliation',read,async (_req,reply)=>{

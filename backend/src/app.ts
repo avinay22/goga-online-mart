@@ -1,6 +1,7 @@
 import {registerSellerPreview} from './routes/seller-preview.js';
 import {registerSellerBills} from './routes/seller-bills.js';
 import {registerSellerStatements} from './routes/seller-statements.js';
+import { registerDriverOffboarding } from './routes/driver-offboarding.js';
 import { registerManualDriverPayouts } from './routes/manual-driver-payouts.js';
 import {registerSettlements} from './routes/settlements.js';
 import {registerAccounts} from './routes/accounts.js';
@@ -194,6 +195,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   registerSellerBills(app, options.pool, options.authTokenPepper, nowFn);
   registerSellerStatements(app, options.pool, options.authTokenPepper, nowFn);
   registerSettlements(app, options.pool, options.authTokenPepper, nowFn, options.paymentGateway?.name === "mock" && process.env.NODE_ENV !== "production");
+  registerDriverOffboarding(app, options.pool, options.authTokenPepper, nowFn);
   registerManualDriverPayouts(app, options.pool, options.authTokenPepper, nowFn, options.manualDriverPayoutKey);
   registerReporting(app, options.pool, options.authTokenPepper, nowFn);
   registerHealthRoutes(app, options.pool);

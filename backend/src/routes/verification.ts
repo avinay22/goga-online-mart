@@ -1,3 +1,4 @@
+import {noOpenOffboarding} from './driver-offboarding.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Pool, PoolClient } from 'pg';
 import { randomBytes, randomUUID, createCipheriv, createDecipheriv, hkdfSync } from 'node:crypto';
@@ -109,6 +110,7 @@ export function registerVerification(
       at = now();
     await auditedChange(pool, uid, 'driver', uid, 'driver.demo_submit', async (c) => {
       const d = await lock(c, uid, at);
+      if(!(await c.query('SELECT 1 WHERE '+noOpenOffboarding('$1::uuid'),[uid])).rowCount) invalid('Resolve the offboarding request first.');
       if (
         d.version !== b.version ||
         !['pending', 'approved'].includes(d.status) ||
@@ -208,6 +210,7 @@ export function registerVerification(
       at = now();
     await auditedChange(pool, actor, 'driver', id, 'driver.demo_' + b.action, async (c) => {
       const d = await lock(c, id, at);
+      if(!(await c.query('SELECT 1 WHERE '+noOpenOffboarding('$1::uuid'),[id])).rowCount) invalid('Resolve the offboarding request first.');
       if (d.version !== b.version) invalid('This application changed. Refresh and review again.');
       if (
         b.action === 'suspend'

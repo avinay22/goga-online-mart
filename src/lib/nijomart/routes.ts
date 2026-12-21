@@ -762,6 +762,41 @@ export const routes = [
   ],
   [
     "GET",
+    "/driver/offboarding",
+    "DeviceBearer"
+  ],
+  [
+    "POST",
+    "/driver/offboarding",
+    "DeviceBearer"
+  ],
+  [
+    "POST",
+    "/driver/offboarding/{id}/withdraw",
+    "DeviceBearer"
+  ],
+  [
+    "GET",
+    "/admin/driver-offboarding",
+    "AdminBearer"
+  ],
+  [
+    "POST",
+    "/admin/driver-offboarding/{id}/decision",
+    "AdminBearer"
+  ],
+  [
+    "POST",
+    "/admin/driver-offboarding/{id}/final-payout",
+    "AdminBearer"
+  ],
+  [
+    "POST",
+    "/admin/driver-offboarding/{id}/close",
+    "AdminBearer"
+  ],
+  [
+    "GET",
     "/driver/verification",
     "DeviceBearer"
   ],
