@@ -9,6 +9,7 @@ import { configuredMessaging } from './services/messaging-providers.js';
 import { PaymentService } from './services/payments.js';
 import { RefundService } from './services/refunds.js';
 import { SettingsService } from './services/settings.js';
+import { runManualDriverPayouts } from './routes/manual-driver-payouts.js';
 import { runSellerBills } from './services/seller-bills.js';
 
 async function main(): Promise<void> {
@@ -29,6 +30,7 @@ async function main(): Promise<void> {
     adminTotpKey: env.ADMIN_TOTP_KEY,
     googleRoutesApiKey: env.GOOGLE_ROUTES_API_KEY,
     paymentGateway,
+    manualDriverPayoutKey: env.ENABLE_MANUAL_DRIVER_PAYOUTS ? env.PAYOUT_ENCRYPTION_KEY : undefined,
     pool,
     corsOrigin: env.CORS_ORIGIN,
     otpPepper: env.OTP_PEPPER,
@@ -72,7 +74,18 @@ async function main(): Promise<void> {
         billing = false;
       });
   }, 60_000);
+  let driverBilling = false;
+  const driverBills = env.ENABLE_MANUAL_DRIVER_PAYOUTS ? setInterval(async () => {
+    if (driverBilling) return;
+    driverBilling = true;
+    try {
+      const result = await runManualDriverPayouts(pool, new Date());
+      if (result.failed) app.log.warn({ failed: result.failed }, 'Driver statements require review');
+    } catch { app.log.error('Driver statement preparation failed'); }
+    finally { driverBilling = false; }
+  }, 60_000) : undefined;
   const shutdown = async (): Promise<void> => {
+    if (driverBills) clearInterval(driverBills);
     clearInterval(bills);
     clearInterval(sweep);
     clearInterval(trips);

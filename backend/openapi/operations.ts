@@ -1079,6 +1079,21 @@ route('get /admin/driver-settlements','Review driver earnings and simulated batc
 route('post /admin/driver-settlements','Prepare a simulated driver batch',finance,obj({id,status:str,net:money}),{body:prepareBatch,note:'Fresh admin verification and verified active fictional destination required. Mock only.'});
 route('post /admin/driver-settlements/{id}/decision','Simulate payment, failure or retry',finance,obj({id,status:str,net:money,reason:nullable}),{body:settlementDecision,note:'Fresh admin verification required. Pay rechecks the active fictional destination. No money moves.'});
 
+
+import * as manual from '../src/routes/manual-driver-payouts.js';
+const manualDestination=obj({id,driverId:id,kind:z.enum(['bank','upi']),last4:str,verifiedAt:maybeTime,active:bool});
+const manualState=z.enum(['ready','failed','paid','transfer_pending']);
+const manualResult=obj({id,status:manualState,net:money,destinationId:id,reference:nullable,repeated:bool,evidenceReference:str.optional(),reason:str.optional()});
+route('get /driver/payout-destination','Read masked destination and unpaid balance',driverSession,obj({enabled:bool,destination:manualDestination.nullable(),available:money,minimum:money,thresholdReached:bool}));
+route('put /driver/payout-destination','Submit encrypted payout destination for manual finance verification',driverSession,obj({id,kind:z.enum(['bank','upi'])}),{body:manual.driverDestination,example:{previous:null,kind:'bank',holderName:'Test Driver',accountNumber:'000000123456',ifsc:'TEST0000000'},errors:[403,409]});
+route('get /admin/driver-payout-destinations','List active masked payout destinations',finance,list(manualDestination),{query:page,errors:[403]});
+route('get /admin/driver-payout-destinations/{id}/details','Retrieve active destination for fresh Finance review, audited',finance,obj({id,kind:z.enum(['bank','upi']),holderName:str,accountNumber:nullable,upiId:nullable,ifsc:nullable}),{errors:[403,404]});
+route('post /admin/driver-payout-destinations/{id}/decision','Verify ownership manually or reject a destination',finance,obj({id,status:z.enum(['verified','rejected']),reason:str}),{body:manual.destinationDecision,example:{action:'verify',method:'bank_evidence',reference:'EVIDENCE001',confirmedOwner:true,reason:'Ownership checked externally'},errors:[403,404,409]});
+route('get /admin/driver-payouts','Review real driver settlement eligibility and prepared statements',finance,obj({enabled:bool,now:time,minimum:money,pending:list(obj({...summary,count:n,destinationId:id.nullable(),legacy:bool,blocked:bool,eligible:bool})),batches:list(obj({...summary,id,destinationId:id,status:manualState,attempts:n,transferStartedAt:maybeTime,reference:nullable,paidAt:maybeTime,reason:nullable,overdue:bool}))}),{query:page});
+route('post /admin/driver-payouts/run','Prepare eligible daily driver statements; no transfer',finance,obj({created:n,failed:n}),{errors:[403],note:'Automatically scheduled when enabled; fresh Finance can catch up. Eligible net must meet the configured minimum, with an active verified destination and no unresolved/legacy batch.'});
+route('post /admin/driver-payouts/{id}/decision','Reserve, record, fail, retry or rebind a manual payout',finance,manualResult,{body:manual.payoutDecision,example:{action:'begin',expectedNet:'80000',destinationId:'a6489a7d-f855-4a2f-8552-98fd347b7341'},errors:[403,404,409],note:'Fresh verification and matching statement required. Begin only reserves; pay records an independently completed transfer. No provider calls.'});
+route('get /admin/driver-payouts/reconciliation','Check internal driver statement and ledger integrity',finance,obj({ok:bool,checks:obj({statement:n,ledger:n,destination:n}),legacy:n,wrongKind:n,transferPending:n,unbatched:obj({count:n,net:money}),batches:n}),{note:'No bank API: this is internal reconciliation, not independent confirmation of bank transfers.'});
+
 import * as verification from '../src/routes/verification.js';
 const application=obj({id,name:nullable,emailVerified:bool,status:str,vehicle:str,registration:nullable,motor:bool,version:id,state:str,note:nullable,rating:nullable,ratings:n,completed:n,cancellations:n,
  documents:list(obj({id,type:str,expiry:nullable,verified:bool,alert:nullable}))});

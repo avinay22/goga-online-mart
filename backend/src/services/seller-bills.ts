@@ -204,7 +204,7 @@ export async function sellerNextBill(pool: Pool, sellerId: string, now: Date) {
   });
   const verified = (await pool.query(
     `SELECT EXISTS (SELECT 1 FROM payout_accounts a WHERE a.owner_user_id=$1 AND a.is_active AND a.verified_at IS NOT NULL
-       AND NOT a.demo_driver AND NOT a.demo_failed) AS ok`, [sellerId])).rows[0].ok as boolean;
+       AND NOT a.demo_driver AND NOT a.demo_failed AND NOT a.driver_manual) AS ok`, [sellerId])).rows[0].ok as boolean;
   const orders: NextBillOrder[] = plan.orders.map(o=>({ ...o, deliveredAt: new Date(o.deliveredAt).toISOString(),
     status: BigInt(o.waitingAmount)>0n ? 'waiting' : BigInt(o.heldAmount)>0n ?
       (BigInt(o.billableAmount)>0n ? 'partially_held' : 'held') : 'billable' }));

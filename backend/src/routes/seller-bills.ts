@@ -28,7 +28,7 @@ export function registerSellerBills(app: FastifyInstance, pool: Pool, pepper: st
          p.net_paise::text AS net,p.status,p.utr_ref AS reference,p.paid_at AS "paidAt",p.failure_reason AS "failureReason",
          (SELECT count(*)::int FROM payout_lines l WHERE l.payout_id=p.id) AS lines,
          EXISTS (SELECT 1 FROM payout_accounts a WHERE a.owner_user_id=p.owner_user_id AND a.is_active
-           AND a.verified_at IS NOT NULL AND NOT a.demo_driver AND NOT a.demo_failed) AS "destinationVerified",
+           AND a.verified_at IS NOT NULL AND NOT a.demo_driver AND NOT a.demo_failed AND NOT a.driver_manual) AS "destinationVerified",
          (p.status IN ('ready','failed') AND p.due_at < $3) AS overdue
        FROM payouts p WHERE p.kind='seller' AND ($4::text IS NULL OR p.status::text=$4)
        ORDER BY (p.status IN ('ready','failed') AND p.due_at < $3) DESC,p.due_at,p.id LIMIT $1 OFFSET $2`,
@@ -89,7 +89,7 @@ export function registerSellerBills(app: FastifyInstance, pool: Pool, pepper: st
         throw new HttpError(409, 'Amount or statement changed. Refresh and review before paying.');
       const account = (await c.query(
         `SELECT id FROM payout_accounts WHERE owner_user_id=$1 AND is_active AND verified_at IS NOT NULL
-           AND NOT demo_driver AND NOT demo_failed ORDER BY verified_at DESC LIMIT 1 FOR UPDATE`, [bill.owner_user_id])).rows[0];
+           AND NOT demo_driver AND NOT demo_failed AND NOT driver_manual ORDER BY verified_at DESC LIMIT 1 FOR UPDATE`, [bill.owner_user_id])).rows[0];
       if (!account) throw new HttpError(409, "Verify the seller's payout account first.");
       try {
         await c.query(

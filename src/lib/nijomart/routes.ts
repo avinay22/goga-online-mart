@@ -712,6 +712,51 @@ export const routes = [
   ],
   [
     "GET",
+    "/driver/payout-destination",
+    "DeviceBearer"
+  ],
+  [
+    "PUT",
+    "/driver/payout-destination",
+    "DeviceBearer"
+  ],
+  [
+    "GET",
+    "/admin/driver-payout-destinations",
+    "AdminBearer"
+  ],
+  [
+    "GET",
+    "/admin/driver-payout-destinations/{id}/details",
+    "AdminBearer"
+  ],
+  [
+    "POST",
+    "/admin/driver-payout-destinations/{id}/decision",
+    "AdminBearer"
+  ],
+  [
+    "GET",
+    "/admin/driver-payouts",
+    "AdminBearer"
+  ],
+  [
+    "POST",
+    "/admin/driver-payouts/run",
+    "AdminBearer"
+  ],
+  [
+    "POST",
+    "/admin/driver-payouts/{id}/decision",
+    "AdminBearer"
+  ],
+  [
+    "GET",
+    "/admin/driver-payouts/reconciliation",
+    "AdminBearer"
+  ],
+  [
+    "GET",
     "/driver/verification",
     "DeviceBearer"
   ],

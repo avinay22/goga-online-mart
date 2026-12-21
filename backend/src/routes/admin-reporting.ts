@@ -19,7 +19,7 @@ export const capacityChange = z.object({
   expected: grams, value: grams, reason: z.string().trim().min(5).max(500),
 }).strict();
 
-const editable = z.enum(['orders.slot_max_days_ahead', 'windows.cutoff_minutes']);
+const editable = z.enum(['orders.slot_max_days_ahead', 'windows.cutoff_minutes', 'payout.driver_minimum_paise']);
 const change = z
   .object({
     expected: z.number().int().positive(),
@@ -87,7 +87,7 @@ export function registerReporting(
   app.patch('/admin/settings/:key', sensitive, async (req) => {
     const { key } = z.object({ key: editable }).parse(req.params);
     const body = change.parse(req.body);
-    const bounds = key === 'orders.slot_max_days_ahead' ? ([1, 7] as const) : ([15, 180] as const);
+    const bounds = key === 'orders.slot_max_days_ahead' ? ([1, 7] as const) : key === 'payout.driver_minimum_paise' ? ([1, 10000000] as const) : ([15, 180] as const);
     z.number().min(bounds[0]).max(bounds[1]).parse(body.value);
     return auditedChange(
       pool,

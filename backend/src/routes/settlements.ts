@@ -36,9 +36,11 @@ const candidates = `SELECT driver_id AS "driverId",cutoff,due,count(*)::int AS c
  FROM driver_earnings e CROSS JOIN period
  WHERE e.created_at<=cutoff AND e.payout_id IS NULL
  AND NOT EXISTS(SELECT 1 FROM payouts p WHERE p.simulated AND p.owner_user_id=e.driver_id AND p.cutoff_at=cutoff)
+ AND NOT EXISTS(SELECT 1 FROM payouts p WHERE p.manual_driver AND p.owner_user_id=e.driver_id)
  AND ($2::uuid IS NULL OR driver_id=$2) GROUP BY driver_id,cutoff,due ORDER BY driver_id`;
 
 async function requireVerifiedDestination(c: PoolClient, driverId: string, now: Date) {
+  if ((await c.query('SELECT 1 FROM payouts WHERE owner_user_id=$1 AND manual_driver',[driverId])).rowCount) throw new HttpError(409,'Manual driver history cannot be simulated.');
   // Simulation accepts only a current, explicitly verified fictional destination.
   // Do not grant the old initial-profile exception.
   const dest = (await c.query(

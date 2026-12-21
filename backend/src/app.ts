@@ -1,6 +1,7 @@
 import {registerSellerPreview} from './routes/seller-preview.js';
 import {registerSellerBills} from './routes/seller-bills.js';
 import {registerSellerStatements} from './routes/seller-statements.js';
+import { registerManualDriverPayouts } from './routes/manual-driver-payouts.js';
 import {registerSettlements} from './routes/settlements.js';
 import {registerAccounts} from './routes/accounts.js';
 import {registerTrips} from './routes/trips.js';
@@ -53,6 +54,7 @@ export interface BuildAppOptions {
   adminTotpKey?: string;
   googleRoutesApiKey?: string;
   paymentGateway?: PaymentGateway;
+  manualDriverPayoutKey?: string;
   nowFn?: () => number;
   registerDocumentation?: (app: FastifyInstance) => void;
   registerExtraRoutes?: (
@@ -72,6 +74,7 @@ export interface BuildAppOptions {
  * Error handling is registered BEFORE CORS so error responses retain CORS headers.
  */
 export async function buildApp(options: BuildAppOptions): Promise<FastifyInstance> {
+  if (options.manualDriverPayoutKey && options.paymentGateway) throw new Error('Manual driver payouts require payment provider off');
   const nowFn = options.nowFn ?? (() => Date.now());
   const app = Fastify({
     trustProxy: options.trustProxy ?? false,
@@ -89,6 +92,9 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
           'req.body.password',
           'req.body.pin',
           'req.body.image',
+            'req.body.holderName',
+            'req.body.accountNumber',
+            'req.body.upiId',
         ],
         censor: '[REDACTED]',
       },
@@ -188,6 +194,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   registerSellerBills(app, options.pool, options.authTokenPepper, nowFn);
   registerSellerStatements(app, options.pool, options.authTokenPepper, nowFn);
   registerSettlements(app, options.pool, options.authTokenPepper, nowFn, options.paymentGateway?.name === "mock" && process.env.NODE_ENV !== "production");
+  registerManualDriverPayouts(app, options.pool, options.authTokenPepper, nowFn, options.manualDriverPayoutKey);
   registerReporting(app, options.pool, options.authTokenPepper, nowFn);
   registerHealthRoutes(app, options.pool);
   registerAuthRoutes(app, {

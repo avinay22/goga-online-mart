@@ -58,6 +58,8 @@ const envSchema = z.object({
   // Only the isolated local Docker staging environment may run a synthetic inbox.
   ALLOW_MOCK_MESSAGING: booleanFromEnv,
   LOCAL_STAGING_AUTH: booleanFromEnv,
+  ENABLE_MANUAL_DRIVER_PAYOUTS: booleanFromEnv,
+  PAYOUT_ENCRYPTION_KEY: z.preprocess(v => v === '' ? undefined : v, z.string().regex(/^[a-fA-F0-9]{64}$/).optional()),
   PAYMENT_PROVIDER: z.enum(['', 'mock', 'off', 'cashfree_sandbox']).default(''),
   CASHFREE_CLIENT_ID: z.string().trim().optional(),
   CASHFREE_CLIENT_SECRET: z.string().trim().optional(),
@@ -86,6 +88,9 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
   const invalid = (message: string): never => {
     throw new Error('Invalid environment configuration: ' + message);
   };
+  if (env.ENABLE_MANUAL_DRIVER_PAYOUTS && (!env.PAYOUT_ENCRYPTION_KEY || env.LOCAL_STAGING_AUTH || env.NODE_ENV === 'staging' || env.PAYMENT_PROVIDER !== 'off')) {
+    invalid('Manual driver payouts require a dedicated encryption key, PAYMENT_PROVIDER=off and non-staging configuration.');
+  }
   const mock = env.SMS_PROVIDER === 'mock' || env.EMAIL_PROVIDER === 'mock';
   if (env.NODE_ENV === 'production' && (env.LOCAL_STAGING_AUTH || env.ALLOW_MOCK_MESSAGING)) {
     invalid('Production cannot enable LOCAL_STAGING_AUTH or mock messaging overrides.');

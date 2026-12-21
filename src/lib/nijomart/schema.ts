@@ -2048,6 +2048,134 @@ head?: never;
 patch?: never;
 trace?: never;
 };
+"/driver/payout-destination": {
+parameters: {
+query?: never;
+header?: never;
+path?: never;
+cookie?: never;
+};
+get: operations["getDriverPayoutDestination"];
+put: operations["putDriverPayoutDestination"];
+post?: never;
+delete?: never;
+options?: never;
+head?: never;
+patch?: never;
+trace?: never;
+};
+"/admin/driver-payout-destinations": {
+parameters: {
+query?: never;
+header?: never;
+path?: never;
+cookie?: never;
+};
+get: operations["getAdminDriverPayoutDestinations"];
+put?: never;
+post?: never;
+delete?: never;
+options?: never;
+head?: never;
+patch?: never;
+trace?: never;
+};
+"/admin/driver-payout-destinations/{id}/details": {
+parameters: {
+query?: never;
+header?: never;
+path?: never;
+cookie?: never;
+};
+get: operations["getAdminDriverPayoutDestinationsByIdDetails"];
+put?: never;
+post?: never;
+delete?: never;
+options?: never;
+head?: never;
+patch?: never;
+trace?: never;
+};
+"/admin/driver-payout-destinations/{id}/decision": {
+parameters: {
+query?: never;
+header?: never;
+path?: never;
+cookie?: never;
+};
+get?: never;
+put?: never;
+post: operations["postAdminDriverPayoutDestinationsByIdDecision"];
+delete?: never;
+options?: never;
+head?: never;
+patch?: never;
+trace?: never;
+};
+"/admin/driver-payouts": {
+parameters: {
+query?: never;
+header?: never;
+path?: never;
+cookie?: never;
+};
+get: operations["getAdminDriverPayouts"];
+put?: never;
+post?: never;
+delete?: never;
+options?: never;
+head?: never;
+patch?: never;
+trace?: never;
+};
+"/admin/driver-payouts/run": {
+parameters: {
+query?: never;
+header?: never;
+path?: never;
+cookie?: never;
+};
+get?: never;
+put?: never;
+post: operations["postAdminDriverPayoutsRun"];
+delete?: never;
+options?: never;
+head?: never;
+patch?: never;
+trace?: never;
+};
+"/admin/driver-payouts/{id}/decision": {
+parameters: {
+query?: never;
+header?: never;
+path?: never;
+cookie?: never;
+};
+get?: never;
+put?: never;
+post: operations["postAdminDriverPayoutsByIdDecision"];
+delete?: never;
+options?: never;
+head?: never;
+patch?: never;
+trace?: never;
+};
+"/admin/driver-payouts/reconciliation": {
+parameters: {
+query?: never;
+header?: never;
+path?: never;
+cookie?: never;
+};
+get: operations["getAdminDriverPayoutsReconciliation"];
+put?: never;
+post?: never;
+delete?: never;
+options?: never;
+head?: never;
+patch?: never;
+trace?: never;
+};
 "/driver/verification": {
 parameters: {
 query?: never;
@@ -5497,7 +5625,7 @@ headers: {
 };
 content: {
 "application/json": {
-editable: ("orders.slot_max_days_ahead" | "windows.cutoff_minutes")[];
+editable: ("orders.slot_max_days_ahead" | "windows.cutoff_minutes" | "payout.driver_minimum_paise")[];
 settings: {
 key: string;
 value: number | string[];
@@ -5517,7 +5645,7 @@ parameters: {
 query?: never;
 header?: never;
 path: {
-key: "orders.slot_max_days_ahead" | "windows.cutoff_minutes";
+key: "orders.slot_max_days_ahead" | "windows.cutoff_minutes" | "payout.driver_minimum_paise";
 };
 cookie?: never;
 };
@@ -5537,7 +5665,7 @@ headers: {
 };
 content: {
 "application/json": {
-id: "orders.slot_max_days_ahead" | "windows.cutoff_minutes";
+id: "orders.slot_max_days_ahead" | "windows.cutoff_minutes" | "payout.driver_minimum_paise";
 previous: number;
 value: number;
 reason: string;
@@ -7997,6 +8125,393 @@ reason: string | null;
 403: components["responses"]["Error403"];
 404: components["responses"]["Error404"];
 409: components["responses"]["Error409"];
+429: components["responses"]["Error429"];
+500: components["responses"]["Error500"];
+};
+};
+getDriverPayoutDestination: {
+parameters: {
+query?: never;
+header?: never;
+path?: never;
+cookie?: never;
+};
+requestBody?: never;
+responses: {
+200: {
+headers: {
+[name: string]: unknown;
+};
+content: {
+"application/json": {
+enabled: boolean;
+destination: {
+id: string;
+driverId: string;
+kind: "bank" | "upi";
+last4: string;
+verifiedAt: string | null;
+active: boolean;
+} | null;
+available: string;
+minimum: string;
+thresholdReached: boolean;
+};
+};
+};
+401: components["responses"]["Error401"];
+403: components["responses"]["Error403"];
+429: components["responses"]["Error429"];
+500: components["responses"]["Error500"];
+};
+};
+putDriverPayoutDestination: {
+parameters: {
+query?: never;
+header?: never;
+path?: never;
+cookie?: never;
+};
+requestBody: {
+content: {
+"application/json": {
+previous: string | null;
+holderName: string;
+kind: "bank";
+accountNumber: string;
+ifsc: string;
+} | {
+previous: string | null;
+holderName: string;
+kind: "upi";
+upiId: string;
+};
+};
+};
+responses: {
+200: {
+headers: {
+[name: string]: unknown;
+};
+content: {
+"application/json": {
+id: string;
+kind: "bank" | "upi";
+};
+};
+};
+400: components["responses"]["Error400"];
+401: components["responses"]["Error401"];
+403: components["responses"]["Error403"];
+409: components["responses"]["Error409"];
+429: components["responses"]["Error429"];
+500: components["responses"]["Error500"];
+};
+};
+getAdminDriverPayoutDestinations: {
+parameters: {
+query?: {
+limit?: number;
+offset?: number;
+};
+header?: never;
+path?: never;
+cookie?: never;
+};
+requestBody?: never;
+responses: {
+200: {
+headers: {
+[name: string]: unknown;
+};
+content: {
+"application/json": {
+id: string;
+driverId: string;
+kind: "bank" | "upi";
+last4: string;
+verifiedAt: string | null;
+active: boolean;
+}[];
+};
+};
+400: components["responses"]["Error400"];
+401: components["responses"]["Error401"];
+403: components["responses"]["Error403"];
+429: components["responses"]["Error429"];
+500: components["responses"]["Error500"];
+};
+};
+getAdminDriverPayoutDestinationsByIdDetails: {
+parameters: {
+query?: never;
+header?: never;
+path: {
+id: string;
+};
+cookie?: never;
+};
+requestBody?: never;
+responses: {
+200: {
+headers: {
+[name: string]: unknown;
+};
+content: {
+"application/json": {
+id: string;
+kind: "bank" | "upi";
+holderName: string;
+accountNumber: string | null;
+upiId: string | null;
+ifsc: string | null;
+};
+};
+};
+400: components["responses"]["Error400"];
+401: components["responses"]["Error401"];
+403: components["responses"]["Error403"];
+404: components["responses"]["Error404"];
+429: components["responses"]["Error429"];
+500: components["responses"]["Error500"];
+};
+};
+postAdminDriverPayoutDestinationsByIdDecision: {
+parameters: {
+query?: never;
+header?: never;
+path: {
+id: string;
+};
+cookie?: never;
+};
+requestBody: {
+content: {
+"application/json": {
+action: "verify";
+method: "bank_evidence" | "external_test_transfer";
+reference: string;
+confirmedOwner: true;
+reason: string;
+} | {
+action: "reject";
+reason: string;
+};
+};
+};
+responses: {
+200: {
+headers: {
+[name: string]: unknown;
+};
+content: {
+"application/json": {
+id: string;
+status: "verified" | "rejected";
+reason: string;
+};
+};
+};
+400: components["responses"]["Error400"];
+401: components["responses"]["Error401"];
+403: components["responses"]["Error403"];
+404: components["responses"]["Error404"];
+409: components["responses"]["Error409"];
+429: components["responses"]["Error429"];
+500: components["responses"]["Error500"];
+};
+};
+getAdminDriverPayouts: {
+parameters: {
+query?: {
+limit?: number;
+offset?: number;
+};
+header?: never;
+path?: never;
+cookie?: never;
+};
+requestBody?: never;
+responses: {
+200: {
+headers: {
+[name: string]: unknown;
+};
+content: {
+"application/json": {
+enabled: boolean;
+now: string;
+minimum: string;
+pending: {
+driverId: string;
+cutoff: string;
+due: string;
+gross: string;
+deductions: string;
+net: string;
+count: number;
+destinationId: string | null;
+legacy: boolean;
+blocked: boolean;
+eligible: boolean;
+}[];
+batches: {
+driverId: string;
+cutoff: string;
+due: string;
+gross: string;
+deductions: string;
+net: string;
+id: string;
+destinationId: string;
+status: "ready" | "failed" | "paid" | "transfer_pending";
+attempts: number;
+transferStartedAt: string | null;
+reference: string | null;
+paidAt: string | null;
+reason: string | null;
+overdue: boolean;
+}[];
+};
+};
+};
+400: components["responses"]["Error400"];
+401: components["responses"]["Error401"];
+403: components["responses"]["Error403"];
+429: components["responses"]["Error429"];
+500: components["responses"]["Error500"];
+};
+};
+postAdminDriverPayoutsRun: {
+parameters: {
+query?: never;
+header?: never;
+path?: never;
+cookie?: never;
+};
+requestBody?: never;
+responses: {
+200: {
+headers: {
+[name: string]: unknown;
+};
+content: {
+"application/json": {
+created: number;
+failed: number;
+};
+};
+};
+401: components["responses"]["Error401"];
+403: components["responses"]["Error403"];
+409: components["responses"]["Error409"];
+429: components["responses"]["Error429"];
+500: components["responses"]["Error500"];
+};
+};
+postAdminDriverPayoutsByIdDecision: {
+parameters: {
+query?: never;
+header?: never;
+path: {
+id: string;
+};
+cookie?: never;
+};
+requestBody: {
+content: {
+"application/json": {
+action: "begin";
+expectedNet: string;
+destinationId: string;
+} | {
+action: "pay";
+expectedNet: string;
+destinationId: string;
+reference: string;
+transferredAt: string;
+confirmedExternalPayment: true;
+} | {
+action: "fail";
+expectedNet: string;
+destinationId: string;
+confirmedNoTransfer: true;
+evidenceReference: string;
+reason: string;
+} | {
+action: "retry";
+expectedNet: string;
+destinationId: string;
+} | {
+action: "rebind";
+expectedNet: string;
+destinationId: string;
+newDestinationId: string;
+reason: string;
+};
+};
+};
+responses: {
+200: {
+headers: {
+[name: string]: unknown;
+};
+content: {
+"application/json": {
+id: string;
+status: "ready" | "failed" | "paid" | "transfer_pending";
+net: string;
+destinationId: string;
+reference: string | null;
+repeated: boolean;
+evidenceReference?: string;
+reason?: string;
+};
+};
+};
+400: components["responses"]["Error400"];
+401: components["responses"]["Error401"];
+403: components["responses"]["Error403"];
+404: components["responses"]["Error404"];
+409: components["responses"]["Error409"];
+429: components["responses"]["Error429"];
+500: components["responses"]["Error500"];
+};
+};
+getAdminDriverPayoutsReconciliation: {
+parameters: {
+query?: never;
+header?: never;
+path?: never;
+cookie?: never;
+};
+requestBody?: never;
+responses: {
+200: {
+headers: {
+[name: string]: unknown;
+};
+content: {
+"application/json": {
+ok: boolean;
+checks: {
+statement: number;
+ledger: number;
+destination: number;
+};
+legacy: number;
+wrongKind: number;
+transferPending: number;
+unbatched: {
+count: number;
+net: string;
+};
+batches: number;
+};
+};
+};
+401: components["responses"]["Error401"];
+403: components["responses"]["Error403"];
 429: components["responses"]["Error429"];
 500: components["responses"]["Error500"];
 };
