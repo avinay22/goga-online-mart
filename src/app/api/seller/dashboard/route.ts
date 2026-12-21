@@ -1,9 +1,12 @@
 import { NextResponse } from "next/server";
+import { blockLegacyApi } from "@/lib/nijomart/legacy-api-guard";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { AuthError, isSupabaseConfigured } from "@/server/auth/session";
 import { resolveActiveAuthorizedShop } from "@/server/auth/shop-credentials";
 
 export async function GET() {
+  const legacyBlock = blockLegacyApi();
+  if (legacyBlock) return legacyBlock;
   try {
     const { shop } = await resolveActiveAuthorizedShop();
 

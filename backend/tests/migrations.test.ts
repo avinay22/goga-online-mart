@@ -1,4 +1,6 @@
 import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { runMigrations } from '../src/db/migrate.js';
 import {
@@ -34,7 +36,7 @@ describe('Migrations and V1/V2 schema integrity (real Postgres)', () => {
     ).toBe('nijomart_test');
   });
 
-  it('applies migrations 1 to 24 and 30 to 32 on a fresh DB, verifies 64 public tables, and passes all SQL test suites', async () => {
+  it('applies migrations 1 to 24, 30 to 32 and 41 on a fresh DB, verifies 64 public tables, and passes all SQL test suites', async () => {
     db = await createScratchDatabase(false);
 
     const firstRun = await runMigrations(db.pool, MIGRATIONS_DIR);
@@ -66,6 +68,7 @@ describe('Migrations and V1/V2 schema integrity (real Postgres)', () => {
       '20261219_000030_seller_bill_schedule.sql',
       '20261219_000031_seller_bills.sql',
       '20261219_000032_seller_payment_reference.sql',
+      '20261221_000041_device_session_refresh_hash_index.sql',
     ]);
     expect(firstRun.skipped).toEqual([]);
 
@@ -100,6 +103,7 @@ describe('Migrations and V1/V2 schema integrity (real Postgres)', () => {
       '20261219_000030_seller_bill_schedule.sql',
       '20261219_000031_seller_bills.sql',
       '20261219_000032_seller_payment_reference.sql',
+      '20261221_000041_device_session_refresh_hash_index.sql',
     ]);
 
     // 45 V1 tables + email_tokens + 6 from migration 4 + shop_fines + 3 admin tables + 5 account tables + delivery_returns + driver_problem_reports + seller_bill_runs = 64 public domain tables (plus schema_migrations with RLS enabled)
@@ -109,6 +113,10 @@ describe('Migrations and V1/V2 schema integrity (real Postgres)', () => {
        WHERE schemaname = 'public' AND tablename <> 'schema_migrations'`,
     );
     expect(tableCountRes.rows[0]?.cnt).toBe(64);
+    const index = await db.pool.query<{ indexdef: string }>(
+      "SELECT indexdef FROM pg_indexes WHERE schemaname='public' AND tablename='device_sessions' AND indexname='device_sessions_refresh_hash_idx'",
+    );
+    expect(index.rows[0]?.indexdef).toMatch(/CREATE INDEX .* ON public\.device_sessions USING btree \(refresh_hash\)/);
 
     // Run V1 fee reference & schema self-tests
     const feeTestSql = await fs.readFile(FEE_TESTS_SQL_PATH, 'utf8');
@@ -131,6 +139,37 @@ describe('Migrations and V1/V2 schema integrity (real Postgres)', () => {
     const step2Results = Array.isArray(step2Res) ? step2Res : [step2Res];
     // the script ends with ROLLBACK, so the PASSED row is second to last
     expect(step2Results[step2Results.length - 2]?.rows[0]?.result).toBe('STEP 2 TESTS PASSED');
+  });
+
+  it('upgrades a previously migrated database without changing existing device sessions', async () => {
+    db = await createScratchDatabase(false);
+    const olderDir = await fs.mkdtemp(path.join(os.tmpdir(), 'nijo-before-41-'));
+    const newFile = '20261221_000041_device_session_refresh_hash_index.sql';
+    try {
+      for (const file of await fs.readdir(MIGRATIONS_DIR)) {
+        if (file.endsWith('.sql') && file !== newFile) {
+          await fs.copyFile(path.join(MIGRATIONS_DIR, file), path.join(olderDir, file));
+        }
+      }
+      await runMigrations(db.pool, olderDir);
+      const user = await db.pool.query<{id:string}>(
+        "INSERT INTO users(phone) VALUES ('+919900000141') RETURNING id",
+      );
+      const session = await db.pool.query<{id:string}>(
+        "INSERT INTO device_sessions(user_id,device_id_hash,refresh_hash,expires_at) VALUES ($1,'fixture-device','fixture-hash',now()+interval '1 day') RETURNING id",
+        [user.rows[0]!.id],
+      );
+      const before = await db.pool.query('SELECT * FROM device_sessions WHERE id=$1',[session.rows[0]!.id]);
+      const upgraded = await runMigrations(db.pool, MIGRATIONS_DIR);
+      expect(upgraded.applied).toEqual([newFile]);
+      const after = await db.pool.query('SELECT * FROM device_sessions WHERE id=$1',[session.rows[0]!.id]);
+      expect(after.rows).toEqual(before.rows);
+      expect((await runMigrations(db.pool, MIGRATIONS_DIR)).applied).toEqual([]);
+      const idx = await db.pool.query("SELECT to_regclass('public.device_sessions_refresh_hash_idx')::text AS name");
+      expect(idx.rows[0].name).toBe('device_sessions_refresh_hash_idx');
+    } finally {
+      await fs.rm(olderDir,{recursive:true,force:true});
+    }
   });
 
   it('enforces device_sessions password_login_at and pin_failed_count constraints from migration 2', async () => {

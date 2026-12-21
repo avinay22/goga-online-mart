@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { blockLegacyApi } from "@/lib/nijomart/legacy-api-guard";
 import { z } from "zod";
 import { shopOnboardingSchema } from "@/lib/validators/onboarding";
 import {
@@ -28,6 +29,8 @@ function handleRouteError(err: unknown) {
 }
 
 export async function GET() {
+  const legacyBlock = blockLegacyApi();
+  if (legacyBlock) return legacyBlock;
   try {
     if (isSupabaseConfigured()) {
       await requireAdminPermission("onboarding:manage");
@@ -40,6 +43,8 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
+  const legacyBlock = blockLegacyApi();
+  if (legacyBlock) return legacyBlock;
   try {
     let actorId: string | null = null;
     if (isSupabaseConfigured()) {
@@ -63,6 +68,8 @@ const patchSchema = z.object({
 });
 
 export async function PATCH(req: NextRequest) {
+  const legacyBlock = blockLegacyApi();
+  if (legacyBlock) return legacyBlock;
   try {
     let actorId: string | null = null;
     if (isSupabaseConfigured()) {

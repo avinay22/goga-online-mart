@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { blockLegacyApi } from "@/lib/nijomart/legacy-api-guard";
 import { z } from "zod";
 import { AuthError } from "@/server/auth/session";
 import { resolveActiveAuthorizedShop } from "@/server/auth/shop-credentials";
@@ -38,6 +39,8 @@ function handleError(err: unknown) {
 }
 
 export async function GET() {
+  const legacyBlock = blockLegacyApi();
+  if (legacyBlock) return legacyBlock;
   try {
     const { shop } = await resolveActiveAuthorizedShop();
     const result = await listOrdersForShop(shop.id);
@@ -48,6 +51,8 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
+  const legacyBlock = blockLegacyApi();
+  if (legacyBlock) return legacyBlock;
   try {
     const { actorId, shop } = await resolveActiveAuthorizedShop();
     const json = await req.json();

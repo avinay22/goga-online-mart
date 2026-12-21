@@ -104,7 +104,7 @@ describe('Stage 8C API security and resilience (isolated PostgreSQL)', () => {
     expect(statements.every(o=>security(o.access).some(r=>'DeviceBearer' in r))).toBe(true);
   });
 
-  it('measures the session hash lookup before and after a candidate index in scratch DB only', async () => {
+  it('uses the migrated session hash index on 5001 synthetic device sessions', async () => {
     const user=await session(db,4);
     await db.pool.query(`INSERT INTO device_sessions(user_id,device_id_hash,refresh_hash,expires_at)
       SELECT $1,'perf-device-'||i,'perf-refresh-'||i,now()+interval '1 day'
@@ -114,14 +114,12 @@ describe('Stage 8C API security and resilience (isolated PostgreSQL)', () => {
       const result=await db.pool.query('EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) SELECT id,user_id,expires_at,revoked_at FROM device_sessions WHERE refresh_hash=$1 LIMIT 1',['perf-refresh-5000']);
       return result.rows[0]['QUERY PLAN'][0];
     };
-    const before=await explain();
-    await db.pool.query('CREATE INDEX hardening_fixture_refresh_idx ON device_sessions(refresh_hash)');
-    await db.pool.query('ANALYZE device_sessions');
-    const after=await explain();
-    expect(JSON.stringify(after.Plan)).toContain('hardening_fixture_refresh_idx');
-    console.log('Session lookup, 5001 synthetic rows: before='+before.Plan.Plans[0]['Node Type']+
-      ' '+before['Execution Time']+'ms; candidate='+after.Plan.Plans[0]['Node Type']+
-      ' '+after['Execution Time']+'ms. Scratch index only; no migration added.');
+    const plan=await explain();
+    expect(JSON.stringify(plan.Plan)).toContain('device_sessions_refresh_hash_idx');
+    const count=await db.pool.query('SELECT count(*)::int AS count FROM device_sessions');
+    expect(count.rows[0].count).toBe(5001);
+    console.log('Session lookup, 5001 synthetic rows: '+plan.Plan.Plans[0]['Node Type']+
+      ' '+plan['Execution Time']+'ms; real migration 41 installed in scratch DB.');
   });
 
   it('handles 100 bounded concurrent in-process requests without errors or cross-session responses', async () => {

@@ -1,7 +1,10 @@
 import { NextResponse } from "next/server";
+import { blockLegacyApi } from "@/lib/nijomart/legacy-api-guard";
 
 // 5-Minute Merchant Acceptance SLA Auto-Cancel Worker
 export async function GET() {
+  const legacyBlock = blockLegacyApi();
+  if (legacyBlock) return legacyBlock;
   try {
     // In production with Supabase/PostgreSQL, runs:
     // UPDATE orders SET status = 'cancelled', cancelled_at = NOW()
