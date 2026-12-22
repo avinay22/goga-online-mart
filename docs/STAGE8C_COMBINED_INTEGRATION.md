@@ -46,7 +46,7 @@ Ordering follows the existing filename sorter; 40 sorts before 33. The existing 
 - Expo SDK peer check, driver typecheck, plist and fingerprint checks, and Android JavaScript bundle export passed. Not a native APK/device test.
 - Initial full backend regression: 347/349 passed; pool cleanup and seller statement preview timed out with competing builds. No assertion failures. A clean full rerun without competing builds is required.
 - Fresh audit: zero production-runtime vulnerability findings in web/backend/driver; full driver audit also zero. Full web audit flags critical cross-spawn and low minimatch in development dependencies. Full backend audit flags critical Vitest/Tinypool and moderate @vitest/mocker in development dependencies. These findings are new since earlier branch checks; no assumption of full audit clearance. The Vitest fix entails a major upgrade. Awaiting owner decision on remediation/deferment before anish merge.
-- Regression rerun: PENDING.
+- Regression rerun: both previously timed-out suites passed (6/6, 58.68s) without competing builds or altered timeouts. Full 349-test rerun is in progress.
 
 ## Remaining pilot gates
 
