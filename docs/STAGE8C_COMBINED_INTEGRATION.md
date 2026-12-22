@@ -44,9 +44,9 @@ Ordering follows the existing filename sorter; 40 sorts before 33. The existing 
 - Backend, web and driver typechecks, generated OpenAPI check: passed.
 - Production Next build: passed. Legacy-route refusal: 26 HTTP requests. Configured bridge: 41 smoke-test HTTP requests, using a synthetic loopback upstream.
 - Expo SDK peer check, driver typecheck, plist and fingerprint checks, and Android JavaScript bundle export passed. Not a native APK/device test.
-- Initial full backend regression: 347/349 passed; pool cleanup and seller statement preview timed out with competing builds. No assertion failures. A clean full rerun without competing builds is required.
-- Fresh audit: zero production-runtime vulnerability findings in web/backend/driver; full driver audit also zero. Full web audit flags critical cross-spawn and low minimatch in development dependencies. Full backend audit flags critical Vitest/Tinypool and moderate @vitest/mocker in development dependencies. These findings are new since earlier branch checks; no assumption of full audit clearance. The Vitest fix entails a major upgrade. Awaiting owner decision on remediation/deferment before anish merge.
-- Regression rerun: both previously timed-out suites passed (6/6, 58.68s) without competing builds or altered timeouts. Full 349-test rerun is in progress.
+- Initial full backend regression: 347/349 passed; pool cleanup and seller statement preview timed out with competing builds. No assertion failures. A clean full rerun without competing builds was required and passed.
+- Fresh audit: zero production-runtime vulnerability findings in web/backend/driver; full driver audit also zero. Full web audit flags critical cross-spawn and low minimatch in development dependencies. Full backend audit flags critical Vitest/Tinypool and moderate @vitest/mocker in development dependencies. These findings are new since earlier branch checks; no assumption of full audit clearance. The Vitest fix entails a major upgrade. Owner chose the faster approach on 2026-12-22: defer development-only remediation to a separate review task; merge only after full regression passes.
+- Regression rerun: both previously timed-out suites passed (6/6, 58.68s) without competing builds or altered timeouts. Full rerun passed: 349/349 tests in 39/39 files, exit code 0, 874.80 seconds. Backend/web/driver typechecks and API sync also passed on the rerun.
 
 ## Remaining pilot gates
 
