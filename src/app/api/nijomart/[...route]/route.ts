@@ -4,11 +4,15 @@ import { trustedVisitor, signVisitor } from "@/lib/nijomart/bridge-ip";
 
 const sessionPaths = new Set([
   "/auth/otp/verify",
+  "/auth/customer/register",
+  "/auth/customer/login",
+  "/auth/customer/login/pin",
   "/driver/login",
   "/driver/login/pin",
   "/admin/auth/login",
   "/admin/auth/reauthenticate",
 ]);
+const customerSessionPaths = new Set(["/auth/customer/register","/auth/customer/login","/auth/customer/login/pin"]);
 const logoutPaths = new Set(["/auth/logout", "/admin/auth/logout"]);
 const loopback = new Set(["127.0.0.1", "localhost", "[::1]"]);
 const maxBodyBytes = 1024 * 1024;
@@ -93,6 +97,7 @@ async function bridge(request: NextRequest, context: Context) {
   if (settings.production && !visitor) return reply({ error: "Service temporarily unavailable" }, 503);
   const isAdmin = match[2] === "AdminBearer" || path === "/admin/auth/login";
   const name = (settings.production ? "__Secure-" : "") + (isAdmin ? "nm_admin" : "nm_device");
+  const customerTrustName = (settings.production ? "__Secure-" : "") + "nm_customer_trust";
   const headers = new Headers();
   const token = request.cookies.get(name)?.value;
   if (match[2] !== "public") {
@@ -111,7 +116,14 @@ async function bridge(request: NextRequest, context: Context) {
       if (body) {
         if (!/^application\/json(?:\s*;.*)?$/i.test(request.headers.get("content-type") || ""))
           return reply({ error: "Expected JSON" }, 415);
-        JSON.parse(body);
+        const parsed = JSON.parse(body);
+        if (path === "/auth/customer/login/pin") {
+          const trust = request.cookies.get(customerTrustName)?.value;
+          if (!trust || !/^[A-Za-z0-9_-]{43}$/.test(trust)) return reply({ error: "Use password login" }, 401);
+          if (!parsed || typeof parsed !== "object" || Array.isArray(parsed) || Object.keys(parsed).some(k=>k!=="pin"))
+            return reply({error:"Invalid PIN request"},400);
+          body = JSON.stringify({pin:parsed.pin,deviceToken:trust});
+        }
         headers.set("Content-Type", "application/json");
       }
     } catch (error) {
@@ -131,6 +143,7 @@ async function bridge(request: NextRequest, context: Context) {
     const data = upstream.status === 204 || upstream.status === 205 ? null :
       JSON.parse(await boundedText(upstream.body, maxReplyBytes));
     let bearer: string | undefined;
+    let customerTrust: string | null = null;
     let expires: Date | undefined;
     if (login) {
       if (!data || typeof data !== "object" || typeof data.token !== "string" ||
@@ -141,6 +154,12 @@ async function bridge(request: NextRequest, context: Context) {
       if (!Number.isFinite(expires.getTime()) || expires.getTime() <= Date.now())
         return reply({ error: "Invalid session response" }, 502);
       delete data.token;
+      if (customerSessionPaths.has(path)) {
+        if (data.deviceToken !== null && (typeof data.deviceToken !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(data.deviceToken)))
+          return reply({error:"Invalid trusted device response"},502);
+        customerTrust=data.deviceToken;
+        delete data.deviceToken;
+      }
     }
     const result = reply(data, upstream.status);
     for (const header of ["Retry-After", "X-RateLimit-Limit", "X-RateLimit-Remaining"]) {
@@ -152,7 +171,14 @@ async function bridge(request: NextRequest, context: Context) {
       secure: settings.production || settings.origin.protocol === "https:",
       path: "/api/nijomart",
     };
-    if (bearer && expires) result.cookies.set(name, bearer, { ...cookie, expires });
+    if (bearer && expires) {
+      result.cookies.set(name, bearer, { ...cookie, expires });
+      if (customerSessionPaths.has(path) && customerTrust)
+        result.cookies.set(customerTrustName,customerTrust,{...cookie,expires});
+      else if (!isAdmin) result.cookies.set(customerTrustName,"",{...cookie,maxAge:0});
+    }
+    if (path === "/auth/logout" && (upstream.ok || upstream.status === 401))
+      result.cookies.set(customerTrustName,"",{...cookie,maxAge:0});
     if (logoutPaths.has(path) && (upstream.ok || upstream.status === 401))
       result.cookies.set(name, "", { ...cookie, maxAge: 0 });
     return result;

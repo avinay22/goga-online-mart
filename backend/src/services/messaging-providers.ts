@@ -1,6 +1,6 @@
 import type { AppEnv } from '../config/env.js';
 import { HttpError } from '../errors.js';
-import { ConsoleMockSmsSender, type SmsSender } from './sms.js';
+import { ConsoleMockSmsSender, DisabledSmsSender, type SmsSender } from './sms.js';
 import { ConsoleMockEmailSender, type EmailPurpose, type EmailSender } from './email.js';
 import { StagingInbox, StagingSmsSender, StagingEmailSender } from './staging-inbox.js';
 
@@ -72,7 +72,7 @@ export class BrevoEmailSender implements EmailSender {
 
 export function configuredMessaging(env: AppEnv): { smsSender: SmsSender; emailSender: EmailSender } {
   if (env.NODE_ENV === 'production' && (env.LOCAL_STAGING_AUTH || env.ALLOW_MOCK_MESSAGING
-    || env.SMS_PROVIDER !== 'msg91' || env.EMAIL_PROVIDER !== 'brevo')) {
+    || !['msg91','off'].includes(env.SMS_PROVIDER) || env.EMAIL_PROVIDER !== 'brevo')) {
     throw new Error('Production requires real messaging providers without staging overrides');
   }
   if (env.LOCAL_STAGING_AUTH) {
@@ -83,7 +83,7 @@ export function configuredMessaging(env: AppEnv): { smsSender: SmsSender; emailS
   return {
     smsSender: env.SMS_PROVIDER === 'msg91'
       ? new Msg91SmsSender(env.MSG91_AUTH_KEY!, env.MSG91_TEMPLATE_ID!, env.MSG91_OTP_VARIABLE)
-      : new ConsoleMockSmsSender(true),
+      : env.SMS_PROVIDER === 'off' ? new DisabledSmsSender() : new ConsoleMockSmsSender(true),
     emailSender: env.EMAIL_PROVIDER === 'brevo'
       ? new BrevoEmailSender(env.BREVO_API_KEY!, env.BREVO_SENDER_EMAIL!, env.BREVO_SENDER_NAME)
       : new ConsoleMockEmailSender(),

@@ -26,6 +26,41 @@ export const routes = [
     "DeviceBearer"
   ],
   [
+    "POST",
+    "/auth/customer/register",
+    "public"
+  ],
+  [
+    "POST",
+    "/auth/customer/login",
+    "public"
+  ],
+  [
+    "POST",
+    "/auth/customer/login/pin",
+    "public"
+  ],
+  [
+    "GET",
+    "/auth/customer/status",
+    "DeviceBearer"
+  ],
+  [
+    "POST",
+    "/auth/customer/phone-verification",
+    "DeviceBearer"
+  ],
+  [
+    "GET",
+    "/admin/customer-phone-verifications",
+    "AdminBearer"
+  ],
+  [
+    "POST",
+    "/admin/customer-phone-verifications/{id}/approve",
+    "AdminBearer"
+  ],
+  [
     "PUT",
     "/driver/push-token",
     "DeviceBearer"

@@ -73,6 +73,12 @@ export class OtpService {
       // Serialize concurrent OTP requests for the same phone number.
       await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [input.phone]);
 
+      // New password-only customer identities cannot be claimed or logged into
+      // through the legacy OTP path. Keep the request response generic.
+      if ((await client.query('SELECT 1 FROM users u JOIN customer_auth_accounts a ON a.user_id=u.id WHERE u.phone=$1',[input.phone])).rowCount) {
+        await client.query('COMMIT');
+        return { expiresInSeconds: expirySeconds, resendAfterSeconds: resendSeconds, codeDigits: digits };
+      }
       const hourlyRes = await client.query<{ cnt: number }>(
         `SELECT COUNT(*)::int AS "cnt"
          FROM "otp_challenges"
@@ -143,6 +149,9 @@ export class OtpService {
 
       // Coordinate verification with replacement requests for the same phone.
       await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [input.phone]);
+      if ((await client.query('SELECT 1 FROM users u JOIN customer_auth_accounts a ON a.user_id=u.id WHERE u.phone=$1',[input.phone])).rowCount) {
+        throw new UnauthorizedError('Use customer password sign-in');
+      }
       const challengeRes = await client.query<{
         id: string;
         code_hash: string;
