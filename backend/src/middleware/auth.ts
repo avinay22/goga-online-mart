@@ -63,6 +63,7 @@ export async function resolveOptionalAuth(
     revoked_at: Date | null;
     is_active: boolean;
     deleted_at: Date | null;
+    customer_session: boolean;
     is_seller: boolean;
     is_driver: boolean;
   }>(
@@ -73,6 +74,7 @@ export async function resolveOptionalAuth(
        ds."revoked_at",
        u."is_active",
        u."deleted_at",
+       EXISTS (SELECT 1 FROM customer_auth_devices cd WHERE cd.session_id=ds.id) AS customer_session,
        EXISTS (
          SELECT 1 FROM "shops" s
          WHERE s."seller_user_id" = u."id" AND s."is_active" = true
@@ -102,11 +104,16 @@ export async function resolveOptionalAuth(
     throw new UnauthorizedError('User inactive or deleted');
   }
 
+  // A customer registration never establishes seller/driver authority, even if
+  // another workflow later adds a shop membership or driver profile.
+  if (row.customer_session && /^\/(seller|driver)\//.test(request.routeOptions.url ?? request.url)) {
+    throw new ForbiddenError('Use the appropriate role sign-in');
+  }
   const roles = new Set<UserRole>(['customer']);
-  if (row.is_seller) {
+  if (!row.customer_session && row.is_seller) {
     roles.add('seller');
   }
-  if (row.is_driver) {
+  if (!row.customer_session && row.is_driver) {
     roles.add('driver');
   }
 

@@ -23,6 +23,8 @@ import { HttpError, UsePasswordLoginError } from './errors.js';
 import { createRequireApprovedDriver } from './middleware/auth.js';
 import { RateLimiter } from './middleware/rate-limit.js';
 import { registerAuthRoutes } from './routes/auth.js';
+import { registerCustomerAuth } from './routes/customer-auth.js';
+import { CustomerAuthService } from './services/customer-auth.js';
 import { registerDriverRoutes } from './routes/driver.js';
 import { registerHealthRoutes } from './routes/health.js';
 import { registerOrderRoutes } from './routes/orders.js';
@@ -89,6 +91,9 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
           'req.body.email',
           'req.body.newPassword',
           'req.body.phone',
+          'req.body.confirmPhone',
+          'req.body.senderPhone',
+          'req.body.deviceToken',
           'req.body.token',
           'req.body.code',
           'req.body.password',
@@ -207,6 +212,8 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   registerManualDriverPayouts(app, options.pool, options.authTokenPepper, nowFn, options.manualDriverPayoutKey);
   registerReporting(app, options.pool, options.authTokenPepper, nowFn);
   registerHealthRoutes(app, options.pool);
+  registerCustomerAuth(app, options.pool, options.authTokenPepper, nowFn,
+    new CustomerAuthService(options.pool, settings, options.authTokenPepper, nowFn));
   registerAuthRoutes(app, {
     pool: options.pool,
     otpService,

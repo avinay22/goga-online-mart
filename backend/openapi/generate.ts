@@ -50,6 +50,19 @@ if (check || process.argv.includes('--web')) {
     delete schema.properties.token;
     schema.required = schema.required.filter((field: string) => field !== 'token');
   }
+  for (const [path,status] of [
+    ['/auth/customer/register',201], ['/auth/customer/login',200], ['/auth/customer/login/pin',200],
+  ] as const) {
+    const schema=web.paths[path].post.responses[status].content['application/json'].schema;
+    delete schema.properties.token;
+    delete schema.properties.deviceToken;
+    schema.required=schema.required.filter((field:string)=>field!=='token'&&field!=='deviceToken');
+  }
+  // The trusted-device secret is injected by the web bridge from an HttpOnly cookie.
+  const pinSchema=web.paths['/auth/customer/login/pin'].post.requestBody.content['application/json'].schema;
+  delete web.paths['/auth/customer/login/pin'].post.requestBody.content['application/json'].example.deviceToken;
+  delete pinSchema.properties.deviceToken;
+  pinSchema.required=pinSchema.required.filter((field:string)=>field!=='deviceToken');
   delete web.paths['/webhooks/payments'];
   const endpoints = Object.entries(document.paths).flatMap(([path, methods]) =>
     path === '/webhooks/payments'

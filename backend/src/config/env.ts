@@ -42,7 +42,7 @@ const envSchema = z.object({
     .min(16, 'AUTH_TOKEN_PEPPER must be at least 16 characters'),
   ADMIN_TOTP_KEY: z.preprocess(v => v === "" ? undefined : v, z.string().regex(/^[a-fA-F0-9]{64}$/).optional()),
   GOOGLE_ROUTES_API_KEY: z.string().trim().optional(),
-  SMS_PROVIDER: z.enum(['mock', 'msg91']).default('mock'),
+  SMS_PROVIDER: z.enum(['mock', 'msg91', 'off']).default('mock'),
   EMAIL_PROVIDER: z.enum(['mock', 'brevo']).default('mock'),
   MSG91_AUTH_KEY: optionalSecret,
   MSG91_TEMPLATE_ID: optionalSecret,
@@ -127,7 +127,7 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
     }
   } else {
     if (env.ALLOW_MOCK_MESSAGING) invalid('Mock messaging override requires LOCAL_STAGING_AUTH.');
-    if (env.NODE_ENV === 'production' && mock) invalid('production needs a real SMS and email provider');
+    if (env.NODE_ENV === 'production' && mock) invalid('production needs a real SMS and email provider, or explicitly disabled SMS with real email');
     if (env.NODE_ENV === 'test' && (env.SMS_PROVIDER !== 'mock' || env.EMAIL_PROVIDER !== 'mock')) {
       invalid('test must use mock messaging providers');
     }
@@ -140,6 +140,9 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
   }
   if (env.PUSH_PROVIDER === 'off' && env.EXPO_PUSH_ACCESS_TOKEN) {
     invalid('Remove Expo push credentials when push delivery is off');
+  }
+  if (env.SMS_PROVIDER === 'off' && (env.MSG91_AUTH_KEY || env.MSG91_TEMPLATE_ID)) {
+    invalid('Remove MSG91 credentials when SMS delivery is explicitly off');
   }
   if (env.SMS_PROVIDER === 'msg91' && (!env.MSG91_AUTH_KEY || !env.MSG91_TEMPLATE_ID)) {
     invalid('MSG91 requires an auth key and approved template ID');

@@ -80,6 +80,118 @@ head?: never;
 patch?: never;
 trace?: never;
 };
+"/auth/customer/register": {
+parameters: {
+query?: never;
+header?: never;
+path?: never;
+cookie?: never;
+};
+get?: never;
+put?: never;
+post: operations["postAuthCustomerRegister"];
+delete?: never;
+options?: never;
+head?: never;
+patch?: never;
+trace?: never;
+};
+"/auth/customer/login": {
+parameters: {
+query?: never;
+header?: never;
+path?: never;
+cookie?: never;
+};
+get?: never;
+put?: never;
+post: operations["postAuthCustomerLogin"];
+delete?: never;
+options?: never;
+head?: never;
+patch?: never;
+trace?: never;
+};
+"/auth/customer/login/pin": {
+parameters: {
+query?: never;
+header?: never;
+path?: never;
+cookie?: never;
+};
+get?: never;
+put?: never;
+post: operations["postAuthCustomerLoginPin"];
+delete?: never;
+options?: never;
+head?: never;
+patch?: never;
+trace?: never;
+};
+"/auth/customer/status": {
+parameters: {
+query?: never;
+header?: never;
+path?: never;
+cookie?: never;
+};
+get: operations["getAuthCustomerStatus"];
+put?: never;
+post?: never;
+delete?: never;
+options?: never;
+head?: never;
+patch?: never;
+trace?: never;
+};
+"/auth/customer/phone-verification": {
+parameters: {
+query?: never;
+header?: never;
+path?: never;
+cookie?: never;
+};
+get?: never;
+put?: never;
+post: operations["postAuthCustomerPhoneVerification"];
+delete?: never;
+options?: never;
+head?: never;
+patch?: never;
+trace?: never;
+};
+"/admin/customer-phone-verifications": {
+parameters: {
+query?: never;
+header?: never;
+path?: never;
+cookie?: never;
+};
+get: operations["getAdminCustomerPhoneVerifications"];
+put?: never;
+post?: never;
+delete?: never;
+options?: never;
+head?: never;
+patch?: never;
+trace?: never;
+};
+"/admin/customer-phone-verifications/{id}/approve": {
+parameters: {
+query?: never;
+header?: never;
+path?: never;
+cookie?: never;
+};
+get?: never;
+put?: never;
+post: operations["postAdminCustomerPhoneVerificationsByIdApprove"];
+delete?: never;
+options?: never;
+head?: never;
+patch?: never;
+trace?: never;
+};
 "/driver/push-token": {
 parameters: {
 query?: never;
@@ -2818,6 +2930,253 @@ roles: ("customer" | "seller" | "driver")[];
 };
 401: components["responses"]["Error401"];
 403: components["responses"]["Error403"];
+429: components["responses"]["Error429"];
+500: components["responses"]["Error500"];
+};
+};
+postAuthCustomerRegister: {
+parameters: {
+query?: never;
+header?: never;
+path?: never;
+cookie?: never;
+};
+requestBody: {
+content: {
+"application/json": {
+phone: string;
+confirmPhone: string;
+fullName: string;
+password: string;
+pin: string;
+deviceId: string;
+};
+};
+};
+responses: {
+201: {
+headers: {
+[name: string]: unknown;
+};
+content: {
+"application/json": {
+expiresAt: string;
+user: {
+id: string;
+phone: string;
+fullName: string | null;
+phoneVerified: boolean;
+};
+};
+};
+};
+400: components["responses"]["Error400"];
+409: components["responses"]["Error409"];
+429: components["responses"]["Error429"];
+500: components["responses"]["Error500"];
+};
+};
+postAuthCustomerLogin: {
+parameters: {
+query?: never;
+header?: never;
+path?: never;
+cookie?: never;
+};
+requestBody: {
+content: {
+"application/json": {
+phone: string;
+password: string;
+deviceId: string;
+pin?: string;
+};
+};
+};
+responses: {
+200: {
+headers: {
+[name: string]: unknown;
+};
+content: {
+"application/json": {
+expiresAt: string;
+user: {
+id: string;
+phone: string;
+fullName: string | null;
+phoneVerified: boolean;
+};
+};
+};
+};
+400: components["responses"]["Error400"];
+401: components["responses"]["Error401"];
+409: components["responses"]["Error409"];
+429: components["responses"]["Error429"];
+500: components["responses"]["Error500"];
+};
+};
+postAuthCustomerLoginPin: {
+parameters: {
+query?: never;
+header?: never;
+path?: never;
+cookie?: never;
+};
+requestBody: {
+content: {
+"application/json": {
+pin: string;
+};
+};
+};
+responses: {
+200: {
+headers: {
+[name: string]: unknown;
+};
+content: {
+"application/json": {
+expiresAt: string;
+user: {
+id: string;
+phone: string;
+fullName: string | null;
+phoneVerified: boolean;
+};
+};
+};
+};
+400: components["responses"]["Error400"];
+401: components["responses"]["Error401"];
+409: components["responses"]["Error409"];
+429: components["responses"]["Error429"];
+500: components["responses"]["Error500"];
+};
+};
+getAuthCustomerStatus: {
+parameters: {
+query?: never;
+header?: never;
+path?: never;
+cookie?: never;
+};
+requestBody?: never;
+responses: {
+200: {
+headers: {
+[name: string]: unknown;
+};
+content: {
+"application/json": {
+id: string;
+phone: string;
+fullName: string | null;
+phoneVerified: boolean;
+};
+};
+};
+401: components["responses"]["Error401"];
+403: components["responses"]["Error403"];
+429: components["responses"]["Error429"];
+500: components["responses"]["Error500"];
+};
+};
+postAuthCustomerPhoneVerification: {
+parameters: {
+query?: never;
+header?: never;
+path?: never;
+cookie?: never;
+};
+requestBody?: never;
+responses: {
+200: {
+headers: {
+[name: string]: unknown;
+};
+content: {
+"application/json": {
+id: string;
+code: string;
+expiresAt: string;
+};
+};
+};
+401: components["responses"]["Error401"];
+403: components["responses"]["Error403"];
+409: components["responses"]["Error409"];
+429: components["responses"]["Error429"];
+500: components["responses"]["Error500"];
+};
+};
+getAdminCustomerPhoneVerifications: {
+parameters: {
+query?: {
+limit?: number;
+offset?: number;
+};
+header?: never;
+path?: never;
+cookie?: never;
+};
+requestBody?: never;
+responses: {
+200: {
+headers: {
+[name: string]: unknown;
+};
+content: {
+"application/json": {
+id: string;
+userId: string;
+phone: string;
+fullName: string | null;
+expiresAt: string;
+}[];
+};
+};
+400: components["responses"]["Error400"];
+401: components["responses"]["Error401"];
+403: components["responses"]["Error403"];
+429: components["responses"]["Error429"];
+500: components["responses"]["Error500"];
+};
+};
+postAdminCustomerPhoneVerificationsByIdApprove: {
+parameters: {
+query?: never;
+header?: never;
+path: {
+id: string;
+};
+cookie?: never;
+};
+requestBody: {
+content: {
+"application/json": {
+senderPhone: string;
+code: string;
+};
+};
+};
+responses: {
+200: {
+headers: {
+[name: string]: unknown;
+};
+content: {
+"application/json": {
+ok: true;
+};
+};
+};
+400: components["responses"]["Error400"];
+401: components["responses"]["Error401"];
+403: components["responses"]["Error403"];
+404: components["responses"]["Error404"];
+409: components["responses"]["Error409"];
 429: components["responses"]["Error429"];
 500: components["responses"]["Error500"];
 };
