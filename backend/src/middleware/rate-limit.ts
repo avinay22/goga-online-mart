@@ -11,7 +11,7 @@ interface Bucket {
 
 /**
  * Per-user rate limiter keyed by `user:<sessionTokenHash>`.
- * Falls back to `ip:<request.ip>` ONLY when the request is unauthenticated.
+ * Falls back to the verified bridge IP or direct request IP for anonymous calls.
  */
 export class RateLimiter {
   private readonly buckets = new Map<string, Bucket>();
@@ -47,7 +47,7 @@ export class RateLimiter {
       auth = undefined;
     }
 
-    const key = auth ? `user:${auth.tokenHash}` : `ip:${request.ip}`;
+    const key = auth ? `user:${auth.tokenHash}` : `ip:${request.rateLimitIp || request.ip}`;
     const limit = auth ? maxAuthed : maxUnauthed;
 
     const nowMs = this.nowFn();

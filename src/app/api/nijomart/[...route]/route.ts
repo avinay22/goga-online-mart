@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { routes } from "@/lib/nijomart/routes";
+import { trustedVisitor, signVisitor } from "@/lib/nijomart/bridge-ip";
 
 const sessionPaths = new Set([
   "/auth/otp/verify",
@@ -88,6 +89,8 @@ async function bridge(request: NextRequest, context: Context) {
   });
   // The generated allowlist does not expose gateway webhooks or the database.
   if (!match || !["public", "DeviceBearer", "AdminBearer"].includes(match[2])) return denied();
+  const visitor = settings.production ? trustedVisitor(request.headers, process.env.NIJOMART_TRUSTED_IP_HEADER, process.env.NIJOMART_BRIDGE_IP_SECRET) : undefined;
+  if (settings.production && !visitor) return reply({ error: "Service temporarily unavailable" }, 503);
   const isAdmin = match[2] === "AdminBearer" || path === "/admin/auth/login";
   const name = (settings.production ? "__Secure-" : "") + (isAdmin ? "nm_admin" : "nm_device");
   const headers = new Headers();
@@ -98,7 +101,7 @@ async function bridge(request: NextRequest, context: Context) {
   }
   const key = request.headers.get("idempotency-key");
   if (key && path === "/orders" && request.method === "POST") headers.set("Idempotency-Key", key);
-  // Do not copy cookies, authorization, forwarded client IPs or arbitrary headers.
+  // Do not copy incoming cookies, authorization, IP assertions or arbitrary headers.
   let body: string | undefined;
   if (request.method !== "GET") {
     try {
@@ -117,7 +120,9 @@ async function bridge(request: NextRequest, context: Context) {
     }
   }
   try {
-    const upstream = await fetch(settings.api.origin + path + request.nextUrl.search, {
+    const target = path + request.nextUrl.search;
+    if (visitor) for (const [name,value] of Object.entries(signVisitor(visitor,request.method,target))) headers.set(name,value);
+    const upstream = await fetch(settings.api.origin + target, {
       method: request.method, headers, body,
       cache: "no-store", redirect: "error", signal: AbortSignal.timeout(25000),
     });

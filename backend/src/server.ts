@@ -38,6 +38,7 @@ async function main(): Promise<void> {
     otpPepper: env.OTP_PEPPER,
     authTokenPepper: env.AUTH_TOKEN_PEPPER,
     trustProxy: env.TRUST_PROXY,
+    bridgeIpSecret: env.NIJOMART_BRIDGE_IP_SECRET,
     appBaseUrl: env.APP_BASE_URL,
     logLevel: env.LOG_LEVEL,
   });

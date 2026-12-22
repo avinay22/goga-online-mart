@@ -35,6 +35,7 @@ const envSchema = z.object({
   CORS_ORIGIN: z.string().default('http://localhost:3000'),
   APP_BASE_URL: z.string().default(''),
   TRUST_PROXY: booleanFromEnv,
+  NIJOMART_BRIDGE_IP_SECRET: z.preprocess(v => v === '' ? undefined : v, z.string().regex(/^[a-fA-F0-9]{64}$/).optional()),
   DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
   OTP_PEPPER: z.string().min(16, 'OTP_PEPPER must be at least 16 characters'),
   AUTH_TOKEN_PEPPER: z
@@ -93,6 +94,7 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
   if (env.ENABLE_MANUAL_DRIVER_PAYOUTS && (!env.PAYOUT_ENCRYPTION_KEY || env.LOCAL_STAGING_AUTH || env.NODE_ENV === 'staging' || env.PAYMENT_PROVIDER !== 'off')) {
     invalid('Manual driver payouts require a dedicated encryption key, PAYMENT_PROVIDER=off and non-staging configuration.');
   }
+  if (env.NIJOMART_BRIDGE_IP_SECRET && env.TRUST_PROXY) invalid('Signed bridge IP requires TRUST_PROXY=false.');
   const mock = env.SMS_PROVIDER === 'mock' || env.EMAIL_PROVIDER === 'mock';
   if (env.NODE_ENV === 'production' && (env.LOCAL_STAGING_AUTH || env.ALLOW_MOCK_MESSAGING)) {
     invalid('Production cannot enable LOCAL_STAGING_AUTH or mock messaging overrides.');

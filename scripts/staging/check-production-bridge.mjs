@@ -1,6 +1,7 @@
 // Run after check-legacy-api-production.mjs has built Next. Only synthetic loopback traffic.
 // An HTTPS canonical Host/Origin is simulated; the actual TLS ingress must be tested at deployment.
 import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
 import { createServer, request } from "node:http";
 import { spawn } from "node:child_process";
 import { existsSync, readdirSync } from "node:fs";
@@ -14,7 +15,8 @@ if(readdirSync(root).some(n=>/^\.env(?:\.|$)/i.test(n)&&!/^\.env\.(example|sampl
   throw new Error("Use a clean checkout without real env files");
 const allowed=new Set(["path","systemroot","windir","comspec","pathext","temp","tmp","home","userprofile","appdata","localappdata","programdata","lang","lc_all","tz"]);
 const env=Object.fromEntries(Object.entries(process.env).filter(([k])=>allowed.has(k.toLowerCase())));
-Object.assign(env,{NODE_ENV:"production",NEXT_TELEMETRY_DISABLED:"1"});
+Object.assign(env,{NODE_ENV:"production",NEXT_TELEMETRY_DISABLED:"1",
+  NIJOMART_TRUSTED_IP_HEADER:"cf-connecting-ip",NIJOMART_BRIDGE_IP_SECRET:randomBytes(32).toString("hex")});
 const origin="https://pilot.example.invalid";
 const host=new URL(origin).host;
 const device="synthetic-device-session-ABC123";
@@ -53,7 +55,7 @@ let tests=0;
 async function call(path, {method="GET",headers={},body,requestHost=host}={}){
   return new Promise((resolve,reject)=>{
     const req=request({hostname:"127.0.0.1",port,path:"/api/nijomart"+path,method,
-      headers:{Host:requestHost,...(method==="GET"?{}:{Origin:origin}),...headers,
+      headers:{Host:requestHost,"CF-Connecting-IP":"198.51.100.20",...(method==="GET"?{}:{Origin:origin}),...headers,
         ...(body===undefined?{}:{"Content-Length":Buffer.byteLength(body)})}},res=>{
       const data=[];res.on("data",c=>data.push(c));res.on("end",()=>{
         try {resolve({status:res.statusCode,headers:res.headers,json:JSON.parse(Buffer.concat(data).toString())});}catch(e){reject(e);}

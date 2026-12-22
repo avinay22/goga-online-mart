@@ -22,6 +22,9 @@ import { ZodError } from 'zod';
 import { HttpError, UsePasswordLoginError } from './errors.js';
 import { createRequireApprovedDriver } from './middleware/auth.js';
 import { RateLimiter } from './middleware/rate-limit.js';
+import { canonicalClientIp, verifiedBridgeIp } from './middleware/bridge-ip.js';
+
+declare module 'fastify' { interface FastifyRequest { rateLimitIp: string } }
 import { registerAuthRoutes } from './routes/auth.js';
 import { registerDriverRoutes } from './routes/driver.js';
 import { registerHealthRoutes } from './routes/health.js';
@@ -48,6 +51,7 @@ export interface BuildAppOptions {
   otpPepper: string;
   authTokenPepper: string;
   trustProxy?: boolean;
+  bridgeIpSecret?: string;
   appBaseUrl?: string;
   logLevel?: string;
   smsSender?: SmsSender;
@@ -77,6 +81,8 @@ export interface BuildAppOptions {
  */
 export async function buildApp(options: BuildAppOptions): Promise<FastifyInstance> {
   if (options.manualDriverPayoutKey && options.paymentGateway) throw new Error('Manual driver payouts require payment provider off');
+  if (options.bridgeIpSecret && (options.trustProxy || !/^[a-fA-F0-9]{64}$/.test(options.bridgeIpSecret)))
+    throw new Error('Signed bridge IP requires a 64-hex secret and TRUST_PROXY=false');
   const nowFn = options.nowFn ?? (() => Date.now());
   const app = Fastify({
     trustProxy: options.trustProxy ?? false,
@@ -86,6 +92,9 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
         paths: [
           'req.headers.authorization',
           'req.headers.cookie',
+          'req.headers["x-nijomart-client-ip"]',
+          'req.headers["x-nijomart-client-ts"]',
+          'req.headers["x-nijomart-client-signature"]',
           'req.body.email',
           'req.body.newPassword',
           'req.body.phone',
@@ -177,7 +186,9 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   );
   const rateLimiter = new RateLimiter(options.pool, settings, options.authTokenPepper, nowFn);
 
+  app.decorateRequest('rateLimitIp','');
   app.addHook('onRequest', async (request, reply) => {
+    request.rateLimitIp = verifiedBridgeIp(request,options.bridgeIpSecret,nowFn()) ?? canonicalClientIp(request.ip);
     if (
       request.method === 'OPTIONS' ||
       (options.registerDocumentation && request.routeOptions.url?.startsWith('/docs')) ||
