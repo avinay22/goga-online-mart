@@ -6,6 +6,7 @@ import { generateOpaqueToken, hmacSha256Hex } from '../src/services/crypto.js';
 import { DriverOfferPushWorker } from '../src/services/driver-offer-push.js';
 import type { DriverPushSender } from '../src/services/expo-push.js';
 import { createScratchDatabase, type ScratchDatabase } from './helpers/db.js';
+import { adminSession } from './helpers/admin.js';
 
 const pepper = 'test-auth-pepper-0123456789abcdef';
 const token = (n:number) => 'ExpoPushToken[synthetic_device_token_'+n+']';
@@ -62,6 +63,46 @@ describe('Driver offer push worker (real PostgreSQL, fake provider)', () => {
   async function state(offerId:string) {
     return (await db.pool.query('SELECT state,attempts FROM driver_offer_pushes WHERE offer_id=$1',[offerId])).rows[0];
   }
+
+  it('expires queued pushes and removes all driver registrations on approved closure without revoking customer sessions',async()=>{
+    const d=await user(), other=await user();
+    expect((await register(d,token(1))).statusCode).toBe(200);
+    expect((await register(other,token(2))).statusCode).toBe(200);
+    const secondBearer=generateOpaqueToken();
+    const secondSession=(await db.pool.query(
+      "INSERT INTO device_sessions(user_id,device_id_hash,refresh_hash,expires_at,password_login_at) VALUES($1,$2,$3,$4,$5) RETURNING id",
+      [d.id,randomUUID(),hmacSha256Hex(pepper,secondBearer),new Date(now+3600_000),new Date(now)]
+    )).rows[0].id;
+    const second={id:d.id,sessionId:secondSession,bearer:secondBearer};
+    expect((await register(second,token(3))).statusCode).toBe(200);
+    await online(d);
+    const id=await offer(d);
+    const provider=fake(); provider.send.mockResolvedValue({kind:'retry'});
+    const worker=new DriverOfferPushWorker(db.pool,provider,()=>now);
+    await worker.runOnce();
+    expect(await state(id)).toEqual({state:'queued',attempts:1});
+    const request=await app.inject({method:'POST',url:'/driver/offboarding',headers:{authorization:'Bearer '+d.bearer},payload:{reason:'Fixture driver requests closure'}});
+    expect(request.statusCode,request.body).toBe(200);
+    expect((await register(d,token(4))).statusCode).toBe(409);
+    const adminId=(await db.pool.query("INSERT INTO users(phone) VALUES('+919000005900') RETURNING id")).rows[0].id;
+    const auth={authorization:'Bearer '+await adminSession(db.pool,pepper,adminId,now)};
+    const root='/admin/driver-offboarding/'+request.json().id;
+    const approved=await app.inject({method:'POST',url:root+'/decision',headers:auth,payload:{action:'approve',reason:'Fixture operational clearance'}});
+    expect(approved.statusCode,approved.body).toBe(200);
+    const closed=await app.inject({method:'POST',url:root+'/close',headers:auth,payload:{expectedNet:'0',reason:'Fixture zero balance reconciled'}});
+    expect(closed.statusCode,closed.body).toBe(200);
+    expect((await db.pool.query('SELECT session_id FROM driver_push_devices')).rows).toEqual([{session_id:other.sessionId}]);
+    expect((await register(d,token(4))).statusCode).toBe(403);
+    for(const bearer of [d.bearer,secondBearer]) {
+      const me=await app.inject({url:'/auth/me',headers:{authorization:'Bearer '+bearer}});
+      expect(me.statusCode,me.body).toBe(200);
+      expect(me.json().userId).toBe(d.id);
+    }
+    now+=4000; await worker.runOnce();
+    expect(await state(id)).toEqual({state:'expired',attempts:1});
+    expect(provider.send).toHaveBeenCalledTimes(1);
+    expect((await db.pool.query('SELECT status FROM driver_profiles WHERE user_id=$1',[d.id])).rows[0].status).toBe('removed');
+  });
 
   it('requires approved, verified password sessions, validates tokens and does not return them',async()=>{
     expect((await app.inject({method:'PUT',url:'/driver/push-token',payload:{token:token(1)}})).statusCode).toBe(401);

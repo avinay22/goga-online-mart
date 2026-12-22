@@ -125,6 +125,22 @@ try {
     await expect("/auth/me",{headers:{Cookie:cookies,Authorization:"Bearer spoof"}},200,true,(_r,u)=>assert.equal(u.headers.authorization,"Bearer "+device));
     await expect("/admin/auth/me",{headers:{Cookie:cookies}},200,true,(_r,u)=>assert.equal(u.headers.authorization,"Bearer "+admin));
     await expect("/admin/auth/me",{headers:{Cookie:"__Secure-nm_device="+device}},401,false);
+    // Combined contract: finance, driver and seller routes must retain their
+    // distinct cookie classes. Synthetic upstream only, no actual money movement.
+    const rowId="a6489a7d-f855-4a2f-8552-98fd347b7341";
+    const adminOnly="__Secure-nm_admin="+admin, deviceOnly="__Secure-nm_device="+device;
+    for(const path of ["/seller/bills/next","/seller/bills/"+rowId,"/driver/offboarding"]){
+      await expect(path,{headers:{Cookie:adminOnly}},401,false);
+      await expect(path,{headers:{Cookie:cookies}},200,true,(_r,u)=>assert.equal(u.headers.authorization,"Bearer "+device));
+    }
+    await expect("/admin/driver-payouts/reconciliation",{headers:{Cookie:deviceOnly}},401,false);
+    await expect("/admin/driver-payouts/reconciliation",{headers:{Cookie:cookies}},200,true,(_r,u)=>assert.equal(u.headers.authorization,"Bearer "+admin));
+    for(const path of ["/admin/driver-payouts/"+rowId+"/decision","/admin/driver-offboarding/"+rowId+"/close"]){
+      await expect(path,{method:"POST",headers:{...json,Cookie:deviceOnly},body:"{}"},401,false);
+      await expect(path,{method:"POST",headers:{...json,Cookie:cookies},body:"{}"},200,true,(_r,u)=>assert.equal(u.headers.authorization,"Bearer "+admin));
+    }
+    await expect("/driver/push-token",{method:"PUT",headers:{...json,Cookie:adminOnly},body:"{}"},401,false);
+    await expect("/driver/push-token",{method:"PUT",headers:{...json,Cookie:cookies},body:"{}"},200,true,(_r,u)=>assert.equal(u.headers.authorization,"Bearer "+device));
     await expect("/orders",{method:"POST",headers:{...json,Cookie:cookies,"Idempotency-Key":"pilot-synthetic-order"},body:"{}"},200,true,(_r,u)=>assert.equal(u.headers["idempotency-key"],"pilot-synthetic-order"));
     await expect("/health?rate=1",{},429,true,r=>{assert.equal(r.headers["retry-after"],"15");assert.equal(r.headers["x-ratelimit-remaining"],"0");});
     for(const q of ["redirect","broken","failure"]) await expect("/health?"+q+"=1",{},502,true,r=>assert.equal(r.json.error,"Service temporarily unavailable"));

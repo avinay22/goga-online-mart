@@ -1,4 +1,6 @@
 import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { runMigrations } from '../src/db/migrate.js';
 import {
@@ -160,6 +162,53 @@ describe('Migrations and V1/V2 schema integrity (real Postgres)', () => {
     const step2Results = Array.isArray(step2Res) ? step2Res : [step2Res];
     // the script ends with ROLLBACK, so the PASSED row is second to last
     expect(step2Results[step2Results.length - 2]?.rows[0]?.result).toBe('STEP 2 TESTS PASSED');
+  });
+
+  const pushFile = '20261220_000040_driver_offer_push.sql';
+  const indexFile = '20261221_000041_device_session_refresh_hash_index.sql';
+  const financeFiles = [
+    '20261221_000033_seller_partial_hold.sql',
+    '20261221_000034_structured_customer_claims.sql',
+    '20261221_000035_manual_driver_payouts.sql',
+    '20261221_000036_v1_financial_ledger.sql',
+    '20261221_000037_driver_offboarding.sql',
+    '20261221_000038_statement_cancel_commission_reversal.sql',
+    '20261221_000039_recovery_financial_allocation.sql',
+  ];
+  it.each([
+    {label:'existing anish (through 32)', pending:[pushFile,...financeFiles,indexFile]},
+    {label:'finance-only review (through 39)', pending:[pushFile,indexFile]},
+    {label:'all except index 41', pending:[indexFile]},
+  ])('upgrades $label without changing existing device sessions', async ({pending}) => {
+    db = await createScratchDatabase(false);
+    const olderDir = await fs.mkdtemp(path.join(os.tmpdir(), 'nijo-integration-upgrade-'));
+    try {
+      for(const file of await fs.readdir(MIGRATIONS_DIR)) {
+        if(file.endsWith('.sql') && !pending.includes(file)) {
+          await fs.copyFile(path.join(MIGRATIONS_DIR,file),path.join(olderDir,file));
+        }
+      }
+      await runMigrations(db.pool,olderDir);
+      const user = await db.pool.query<{id:string}>(
+        "INSERT INTO users(phone) VALUES ('+919900000141') RETURNING id",
+      );
+      const session = await db.pool.query<{id:string}>(
+        "INSERT INTO device_sessions(user_id,device_id_hash,refresh_hash,expires_at) VALUES ($1,'fixture-device','fixture-hash',now()+interval '1 day') RETURNING id",
+        [user.rows[0]!.id],
+      );
+      const before = await db.pool.query('SELECT * FROM device_sessions WHERE id=$1',[session.rows[0]!.id]);
+      const upgraded = await runMigrations(db.pool,MIGRATIONS_DIR);
+      expect(upgraded.applied).toEqual(pending);
+      const after = await db.pool.query('SELECT * FROM device_sessions WHERE id=$1',[session.rows[0]!.id]);
+      expect(after.rows).toEqual(before.rows);
+      expect((await runMigrations(db.pool,MIGRATIONS_DIR)).applied).toEqual([]);
+      const idx = await db.pool.query("SELECT to_regclass('public.device_sessions_refresh_hash_idx')::text AS name");
+      expect(idx.rows[0].name).toBe('device_sessions_refresh_hash_idx');
+      const tables = await db.pool.query<{cnt:number}>("SELECT count(*)::int AS cnt FROM pg_tables WHERE schemaname='public' AND tablename<>'schema_migrations'");
+      expect(tables.rows[0]?.cnt).toBe(68);
+    } finally {
+      await fs.rm(olderDir,{recursive:true,force:true});
+    }
   });
 
   it('enforces device_sessions password_login_at and pin_failed_count constraints from migration 2', async () => {

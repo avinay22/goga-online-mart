@@ -372,6 +372,8 @@ export function registerManualDriverPayouts(app: FastifyInstance,pool: Pool,pepp
       await c.query("UPDATE driver_offboarding_requests SET status='closed',closed_at=$2,closed_by=$3,close_reason=$4 WHERE id=$1",[id,now,actor,b.reason]);
       await c.query("UPDATE driver_profiles SET status='removed',updated_at=$2,review_version=gen_random_uuid() WHERE user_id=$1",[uid,now]);
       await c.query('DELETE FROM driver_locations_current WHERE driver_id=$1',[uid]);
+      // Remove driver-only registrations, not shared customer/device sessions.
+      await c.query('DELETE FROM driver_push_devices p USING device_sessions ds WHERE p.session_id=ds.id AND ds.user_id=$1',[uid]);
       return {status:'closed',reason:b.reason,unbatchedNet:balance.unbatchedNet,unbatchedCount:balance.unbatchedCount};
     });
   });

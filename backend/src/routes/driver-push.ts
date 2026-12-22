@@ -5,6 +5,7 @@ import { HttpError } from '../errors.js';
 import { createRequireAuth, createRequireApprovedDriver } from '../middleware/auth.js';
 import { transaction, verifyDriver } from '../services/dispatch.js';
 import { expoPushTokenPattern } from '../services/expo-push.js';
+import { noOpenOffboarding } from './driver-offboarding.js';
 
 export const pushTokenBody = z.object({
   token: z.string().max(160).regex(expoPushTokenPattern, 'Invalid Expo push token'),
@@ -22,6 +23,8 @@ export function registerDriverPush(app: FastifyInstance, pool: Pool, pepper: str
         // Password-authenticated current session, verified email and approved active driver.
         // Serialize against logout, password recovery and token rotation.
         await verifyDriver(c, auth, clock);
+        if (!(await c.query('SELECT 1 WHERE '+noOpenOffboarding('$1::uuid'), [auth.userId])).rowCount)
+          throw new HttpError(409, 'Driver offboarding is in progress');
         // One physical installation may change users. Rebind, without exposing its old owner.
         await c.query('DELETE FROM driver_push_devices WHERE token=$1 AND session_id<>$2',
           [token, auth.sessionId]);

@@ -46,7 +46,8 @@ export class DriverOfferPushWorker {
       DELETE FROM driver_push_devices p USING device_sessions ds, users u
       WHERE p.session_id=ds.id AND ds.user_id=u.id
         AND (ds.revoked_at IS NOT NULL OR ds.expires_at<=$1
-          OR ds.refresh_hash<>p.session_hash OR NOT u.is_active OR u.deleted_at IS NOT NULL)
+          OR ds.refresh_hash<>p.session_hash OR NOT u.is_active OR u.deleted_at IS NOT NULL
+          OR NOT EXISTS (SELECT 1 FROM driver_profiles d WHERE d.user_id=u.id AND d.status<>'removed'))
     `, [now]);
     // At most one wakeup per offer id (rounds have different offer ids).
     await this.pool.query(`

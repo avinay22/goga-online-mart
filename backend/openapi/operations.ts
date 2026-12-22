@@ -101,7 +101,7 @@ route(
 const driverSession = 'Device session after driver password or PIN login';
 route('put /driver/push-token', 'Register or replace the current approved driver device push token', driverSession,
   obj({registered:z.literal(true)}), {body:pushTokenBody,example:{token:'ExpoPushToken[synthetic_example_token]'},errors:[403,409,503],
-    note:'Requires an approved active driver, verified email, and password-authenticated current device. No token is returned.'});
+    note:'Requires an approved active driver, verified email, and password-authenticated current device. Registration is blocked during open offboarding. No token is returned.'});
 route('delete /driver/push-token', 'Unregister push notifications for the current device', device,
   obj({registered:z.literal(false)}), {errors:[503]});
 route('get /driver/availability', 'Read this device’s driver status', driverSession,
