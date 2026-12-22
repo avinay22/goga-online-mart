@@ -197,9 +197,16 @@ export function registerReporting(
       rows: [payout],
     } = await pool.query(
       `SELECT p.id,kind,owner_user_id,cutoff_at,gross_paise,deductions_paise,net_paise,status,paid_at,
- (SELECT coalesce(sum(amount_paise),0)::text FROM payout_lines WHERE payout_id=p.id) AS lines_total_paise,
+ (SELECT coalesce(sum(amount_paise),0)::text FROM (
+    SELECT amount_paise FROM payout_lines WHERE payout_id=p.id
+    UNION ALL SELECT amount_paise FROM cancelled_driver_payout_lines WHERE payout_id=p.id AND p.manual_driver AND p.status='cancelled'
+ ) all_lines) AS lines_total_paise,
  ARRAY(SELECT json_build_object('refType',ref_type,'refId',ref_id,'amountPaise',amount_paise::text)
- FROM payout_lines WHERE payout_id=p.id ORDER BY id LIMIT $2 OFFSET $3) AS lines
+ FROM (
+    SELECT id,ref_type,ref_id,amount_paise FROM payout_lines WHERE payout_id=p.id
+    UNION ALL SELECT id,'driver_earning',earning_id,amount_paise FROM cancelled_driver_payout_lines
+      WHERE payout_id=p.id AND p.manual_driver AND p.status='cancelled'
+ ) all_lines ORDER BY id LIMIT $2 OFFSET $3) AS lines
  FROM payouts p WHERE p.id=$1`,
       [id, limit, offset],
     );

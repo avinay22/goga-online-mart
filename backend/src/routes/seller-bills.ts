@@ -71,10 +71,10 @@ export function registerSellerBills(app: FastifyInstance, pool: Pool, pepper: st
              WHEN l.ref_type='shop_order' THEN l.amount_paise<=0 OR sh.seller_user_id IS DISTINCT FROM $2::uuid
                OR (SELECT coalesce(sum(greatest(x.amount_paise,0)),0) FROM payout_lines x
                    JOIN payouts xp ON xp.id=x.payout_id AND xp.kind='seller'
-                   WHERE x.ref_type='shop_order' AND x.ref_id=l.ref_id)>s.seller_payable_paise
+                   WHERE x.ref_type='shop_order' AND x.ref_id=l.ref_id)>coalesce(s.recovery_seller_payable_paise,s.seller_payable_paise)
              WHEN l.ref_type='refund_adjustment' THEN rsh.seller_user_id IS DISTINCT FROM $2::uuid
                OR r.status IS DISTINCT FROM 'completed'::refund_status OR r.bearer IS DISTINCT FROM 'seller'::cost_bearer
-               OR l.amount_paise<>-r.amount_paise OR rs.order_id<>r.order_id
+               OR l.amount_paise<>-coalesce(r.seller_charge_paise,r.amount_paise) OR rs.order_id<>r.order_id
                OR (r.order_item_id IS NOT NULL AND r.shop_order_id IS NOT NULL AND ri.shop_order_id<>r.shop_order_id)
              ELSE true END),false) AS invalid
          FROM payout_lines l

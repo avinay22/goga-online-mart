@@ -47,7 +47,7 @@ export function decryptEvidence(bytes:Buffer,pepper:string,id:string) {
 type Order = {id:string; status:string; payment_status:string; delivered_at:Date|null;
   delivery_status:string|null; window_hours:number; decision_hours:number};
 type Item = {id:string; shop_order_id:string; name_snapshot:string; qty:number; unit_price_paise:string;
-  line_total_paise:string; status:string; shop_status:string; perishable:boolean; reserved:string; claimed:boolean};
+  line_total_paise:string; commission_paise:string; status:string; shop_status:string; perishable:boolean; retained:boolean; reserved:string; claimed:boolean};
 async function orderFor(db:Pool|PoolClient, owner:string, id:string, lock=false) {
   const row=(await db.query<Order>(`SELECT o.id,o.status,o.payment_status,d.delivered_at,d.status delivery_status,
     (SELECT value::text::int FROM settings WHERE key='claims.report_window_hours') window_hours,
@@ -68,15 +68,19 @@ function orderClaimable(order:Order, now:number) {
     order.delivered_at!==null && +order.delivered_at<=now && now<+deadline(order)!;
 }
 async function itemsFor(db:Pool|PoolClient, orderId:string, itemId:string|null=null) {
-  return (await db.query<Item>(`SELECT i.id,i.shop_order_id,i.name_snapshot,i.qty,i.unit_price_paise,i.line_total_paise,
+  return (await db.query<Item>(`SELECT i.id,i.shop_order_id,i.name_snapshot,i.qty,i.unit_price_paise,i.line_total_paise,i.commission_paise,
     i.status,s.status shop_status,i.perishable,
+    (i.perishable AND EXISTS(SELECT 1 FROM delivery_returns r JOIN delivery_attempts a ON a.id=r.attempt_id
+      JOIN deliveries d ON d.id=a.delivery_id WHERE r.item_id=i.id AND d.order_id=s.order_id
+        AND d.attempt_no=2 AND a.attempt_no=1 AND a.proof_ok AND a.resolved_at IS NOT NULL
+        AND a.status='failed_customer_unavailable' AND r.state IN ('returned','disposed'))) AS retained,
     coalesce((SELECT sum(r.amount_paise) FROM refunds r WHERE r.order_item_id=i.id AND r.status<>'rejected'),0)::text reserved,
     EXISTS(SELECT 1 FROM issue_reports x WHERE x.order_item_id=i.id AND x.claim_kind IS NOT NULL) claimed
     FROM order_items i JOIN shop_orders s ON s.id=i.shop_order_id
     WHERE s.order_id=$1 AND ($2::uuid IS NULL OR i.id=$2) ORDER BY i.id`,[orderId,itemId])).rows;
 }
 function eligibleItem(i:Item) {
-  return i.status==='ok' && i.shop_status==='delivered' &&
+  return i.status==='ok' && i.shop_status==='delivered' && !i.retained &&
     BigInt(i.line_total_paise)-BigInt(i.reserved)>=BigInt(i.unit_price_paise);
 }
 export async function listClaims(pool:Pool, owner:string, orderId:string, now:number) {
@@ -158,14 +162,23 @@ export async function decideIssue(c:PoolClient,id:string,actor:string,body:Decis
   if(body.bearer!=='driver'&&body.platformFundsDriverFault!==undefined)
     throw new HttpError(400,'Platform funding confirmation applies only to driver-attributed claims.');
   const refundBearer=body.bearer==='driver'?'platform':body.bearer;
+  // A seller never bears the platform's own commission on a refunded item.
+  let sellerCharge:bigint|null=null;
+  if(refundBearer==='seller') {
+    const row=(await c.query<{charge:string|null}>(
+      'SELECT seller_claim_charge($1,$2,$3)::text AS charge',
+      [amount.toString(),item.line_total_paise,item.commission_paise])).rows[0];
+    if(row?.charge==null) throw invalid('Invalid booked item commission. Reconcile before approval.');
+    sellerCharge=BigInt(row.charge);
+  }
   const refund=(await c.query(`INSERT INTO refunds(order_id,shop_order_id,order_item_id,payment_id,
-    amount_paise,reason,bearer,requested_by,decided_by,decided_at,issue_report_id,created_at)
-    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$10) RETURNING id`,
+    amount_paise,reason,bearer,requested_by,decided_by,decided_at,issue_report_id,created_at,seller_charge_paise)
+    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$10,$12) RETURNING id`,
     [issue.order_id,item.shop_order_id,item.id,payments[0].id,amount.toString(),issue.claim_kind,
-     refundBearer,issue.reporter_id,actor,now,id])).rows[0];
+     refundBearer,issue.reporter_id,actor,now,id,sellerCharge===null?null:sellerCharge.toString()])).rows[0];
   // Allocated orders charge the selected bearer. Unallocated historical or
   // exceptional orders retain the prior reservation and are flagged for review.
-  if(!await reserveAllocatedClaim(c,issue.order_id,id,item.shop_order_id,refundBearer,amount))
+  if(!await reserveAllocatedClaim(c,issue.order_id,id,item.shop_order_id,refundBearer,amount,sellerCharge??undefined))
     await postLedger(c,{kind:'claim_refund_reserved',orderId:issue.order_id,key:'claim:'+id,
       debit:'ORDER_HOLD',credit:'CUSTOMER_REFUND_PAYABLE',amountPaise:Number(amount)});
   await c.query(`UPDATE issue_reports SET status='approved',bearer=$2,decided_by=$3,decided_at=$4,

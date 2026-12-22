@@ -40,7 +40,7 @@ export function registerSellerStatements(app: FastifyInstance, pool: Pool, peppe
     const lines = (await pool.query(
       `SELECT l.ref_type AS type,l.amount_paise::text AS amount,
          COALESCE(s.order_id,rs.order_id,r.order_id) AS "orderId",
-         COALESCE(sh.name,rsh.name) AS "shopName",d.delivered_at AS "deliveredAt",r.reason AS reason
+         COALESCE(sh.name,rsh.name) AS "shopName",d.delivered_at AS "deliveredAt",coalesce(r.reason::text,CASE WHEN s.recovery_seller_payable_paise IS NOT NULL THEN l.note END) AS reason
        FROM payout_lines l
        LEFT JOIN shop_orders s ON l.ref_type='shop_order' AND s.id=l.ref_id
        LEFT JOIN shops sh ON sh.id=s.shop_id

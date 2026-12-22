@@ -1,7 +1,7 @@
 import type {Pool,PoolClient} from 'pg';
 import {transaction,conflict} from './dispatch.js';
 import {postLedger} from './ledger.js';
-import {accrueDriverEarning} from './financial-ledger.js';
+import {accrueDriverEarning,allocateRecoveredOrder} from './financial-ledger.js';
 import {SettingsService} from './settings.js';
 import {windowsOn,windowRules} from './windows.js';
 import {z} from 'zod';
@@ -145,5 +145,6 @@ export async function recoverReturns(pool:Pool,clock=Date.now){
       await c.query("UPDATE shop_orders SET status='cancelled' WHERE order_id=$1 AND status='picked_up'",[a.order_id]);
     }
     await c.query('UPDATE delivery_attempts SET resolved_at=$2 WHERE id=$1',[a.id,now]);
+    if(!a.retry_paid_at) await allocateRecoveredOrder(c,a.order_id,now);
   }).catch(err=>console.error('Return resolution failed',r.id,err));
 }

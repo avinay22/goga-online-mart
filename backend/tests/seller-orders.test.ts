@@ -755,6 +755,11 @@ describe('seller order lifecycle (real Postgres)', () => {
     // No external bank or payment-provider operation is initiated.
     // Checkout uses database creation timestamps, so start with the real clock.
     await db.pool.query('UPDATE device_sessions SET expires_at=$1',[new Date(nowMs+3*86400000)]);
+    // Different category rates within the same shop, captured at checkout.
+    second=(await db.pool.query(`INSERT INTO products(shop_id,category_id,name,price_paise)
+      SELECT p.shop_id,c.id,'Fashion fixture',50000 FROM products p CROSS JOIN categories c
+      WHERE p.id=$1 AND c.slug='fashion' RETURNING id`,[productId])).rows[0].id;
+    await db.pool.query('UPDATE inventory SET quantity_available=10');
     const order=await placedOrder();
     const sellerId=(await one('SELECT seller_user_id AS id FROM shops')).id;
     const sellerRaw=generateOpaqueToken(), seller={authorization:'Bearer '+sellerRaw};
@@ -792,9 +797,19 @@ describe('seller order lifecycle (real Postgres)', () => {
     expect((await request('/admin/reports/financial-reconciliation')).statusCode).toBe(403);
     // A synthetic opening credit makes this real delivery cross exactly ₹800.
     await db.pool.query("INSERT INTO driver_earnings(driver_id,kind,amount_paise,note,created_at) VALUES($1,'adjustment',$2,'Synthetic prior earned balance for threshold test',$3)",[driver.uid,80000-Number(earning.amount_paise),new Date(nowMs-3600000)]);
-    const item=(await db.pool.query('SELECT id,unit_price_paise FROM order_items WHERE shop_order_id=$1',[shopOrder])).rows[0];
-    const payable=BigInt((await db.pool.query('SELECT seller_payable_paise FROM shop_orders WHERE id=$1',[shopOrder])).rows[0].seller_payable_paise);
-    const disputed=BigInt(item.unit_price_paise),billable=(payable-disputed).toString();
+    const item=(await db.pool.query('SELECT id,unit_price_paise,line_total_paise,commission_paise FROM order_items WHERE shop_order_id=$1 AND product_id=$2',[shopOrder,productId])).rows[0];
+    const so=(await db.pool.query('SELECT seller_payable_paise,items_total_paise,commission_paise FROM shop_orders WHERE id=$1',[shopOrder])).rows[0];
+    const payable=BigInt(so.seller_payable_paise);
+    const disputed=BigInt(item.unit_price_paise);
+    // The platform gives back its commission on the disputed item; the seller bears only the rest.
+    const commissionBack=(disputed*BigInt(item.commission_paise)*2n+BigInt(item.line_total_paise))/(BigInt(item.line_total_paise)*2n);
+    const blended=(disputed*BigInt(so.commission_paise)*2n+BigInt(so.items_total_paise))/(BigInt(so.items_total_paise)*2n);
+    expect(blended).not.toBe(commissionBack);
+    expect(commissionBack).toBe(1500n); // original pharmacy snapshot (5%), not blended fashion rate
+    // Subsequent category changes must not change this claim or its reserve.
+    await db.pool.query("UPDATE categories SET commission_bp=1000 WHERE slug='pharmacy'");
+    expect(commissionBack>0n).toBe(true);
+    const charge=disputed-commissionBack,billable=(payable-charge).toString();
     expect(BigInt(billable)>0n).toBe(true);
     const claimUrl='/customer/orders/'+order.orderId+'/claims';
     const claimResponse=await request(claimUrl,'POST',{itemId:item.id,kind:'missing_item',quantity:1,description:'Synthetic missing item report',image:Buffer.from([255,216,1,2,3,4,5,6,7,8,255,217]).toString('base64')});
@@ -807,7 +822,7 @@ describe('seller order lifecycle (real Postgres)', () => {
       await db.pool.query('UPDATE device_sessions SET expires_at=$1',[new Date(nowMs+10*86400000)]);
       preview=(await request('/seller/bills/next','GET',undefined,seller)).json();
     }
-    expect(preview).toMatchObject({net:billable,held:{amount:disputed.toString()}});
+    expect(preview).toMatchObject({net:billable,held:{amount:charge.toString()}});
     await refreshAdmin(Date.parse(preview.cutoff)+60000);
     await db.pool.query('UPDATE device_sessions SET expires_at=$1',[new Date(nowMs+10*86400000)]);
     expect((await request('/admin/seller-bills/run','POST',undefined,admin)).json()).toMatchObject({created:1,failed:0});
@@ -822,13 +837,16 @@ describe('seller order lifecycle (real Postgres)', () => {
     expect((await paySeller()).json()).toMatchObject({status:'paid',repeated:true});
     const approved=await request('/admin/issues/'+claimId+'/decision','POST',{status:'approved',bearer:'seller',reason:'Synthetic evidence reviewed'},admin);
     expect(approved.statusCode,approved.body).toBe(200);
+    expect((await db.pool.query('SELECT amount_paise::text AS a,seller_charge_paise::text AS c FROM refunds WHERE issue_report_id=$1',[claimId])).rows[0])
+      .toEqual({a:disputed.toString(),c:charge.toString()});
     gateway.refundOutcome='completed';await refunds.processRefunds();
     expect((await request(claimUrl)).json().claims[0]).toMatchObject({status:'resolved',refundStatus:'completed'});
     expect((await request('/seller/bills/next','GET',undefined,seller)).json()).toMatchObject({net:'0',held:{amount:'0'}});
     expect((await request('/admin/seller-bills/reconciliation','GET',undefined,admin)).json().ok).toBe(true);
     const afterRefund=(await financial()).json();
     expect(afterRefund).toMatchObject({checks:{captureMismatches:0,refundMismatches:0,sellerPaymentMismatches:0,
-      sellerLiabilityMismatches:0,unclassifiedDriverAdjustments:1},totals:{orderHold:'0',sellerPayable:'0',refundPayable:'0',
+      sellerLiabilityMismatches:0,claimReservationMismatches:0,unclassifiedDriverAdjustments:1},totals:{orderHold:'0',sellerPayable:'0',refundPayable:'0',
+      commissionIncome:(BigInt(so.commission_paise)-commissionBack).toString(),
       gatewayClearing:(BigInt(order.amountPaise)-disputed).toString(),bankRecordedNet:(-BigInt(billable)).toString()}});
     expect((await db.pool.query("SELECT count(*)::int AS n FROM ledger_transactions WHERE kind='seller_paid' AND ref_id=$1",[statement.id])).rows[0].n).toBe(1);
 
@@ -1075,6 +1093,27 @@ describe('seller order lifecycle (real Postgres)', () => {
     await recoverReturns(db.pool,()=>nowMs);
     expect((await one('SELECT amount_paise FROM refunds')).amount_paise).toBe('60000');
     expect((await db.pool.query('SELECT quantity_available FROM inventory WHERE product_id=$1',[second])).rows[0].quantity_available).toBe(9);
+    const retained=(await db.pool.query('SELECT recovery_seller_payable_paise,recovery_commission_paise FROM shop_orders WHERE id=$1',[o.id])).rows[0];
+    expect(retained).toEqual({recovery_seller_payable_paise:'9500',recovery_commission_paise:'500'});
+    await recoverReturns(db.pool,()=>nowMs);
+    const report=(await request('/admin/reports/financial-reconciliation','GET',undefined,await reviewer())).json();
+    expect(report).toMatchObject({internalOk:true,totals:{orderHold:'0',sellerPayable:'9500',commissionIncome:'500',refundPayable:'60000',reattemptFeeIncome:'0'}});
+    const sellerId=(await one('SELECT seller_user_id FROM shops')).seller_user_id;
+    const token=generateOpaqueToken();
+    await db.pool.query("INSERT INTO device_sessions(user_id,device_id_hash,refresh_hash,expires_at) VALUES($1,'recovery',$2,$3)",[sellerId,hmacSha256Hex(PEPPER,token),new Date(nowMs+10*86400000)]);
+    const seller={authorization:'Bearer '+token};
+    const preview=(await request('/seller/bills/next','GET',undefined,seller)).json();
+    expect(preview.orders[0]).toMatchObject({basis:'retained_perishable',deliveredAt:null,amount:'9500'});
+    // Advance far enough for a completed cutoff and the claim hold window.
+    nowMs+=7*86400000;
+    await db.pool.query('UPDATE device_sessions SET expires_at=$1',[new Date(nowMs+86400000)]);
+    const financeAdmin=await reviewer();
+    expect((await request('/admin/seller-bills/run','POST',undefined,financeAdmin)).json()).toMatchObject({created:1,failed:0});
+    const bill=(await request('/seller/bills','GET',undefined,seller)).json().bills[0];
+    expect(bill.net).toBe('9500');
+    const detail=await request('/seller/bills/'+bill.id,'GET',undefined,seller);
+    expect(detail.statusCode,detail.body).toBe(200);
+    expect(detail.json().lines[0]).toMatchObject({amount:'9500',deliveredAt:null,reason:'Verified retained perishable balance'});
   });
   async function reviewer(){
     const actor=(await one("INSERT INTO users(phone) SELECT '+91800000'||lpad(count(*)::text,4,'0') FROM users RETURNING id")).id;
@@ -1201,6 +1240,36 @@ describe('seller order lifecycle (real Postgres)', () => {
     await refunds.processRefunds();
     expect((await one('SELECT status FROM refunds')).status).toBe('completed');
     expect((await one('SELECT payment_status FROM orders')).payment_status).toBe('partially_refunded');
+    const report=(await request('/admin/reports/financial-reconciliation','GET',undefined,await reviewer())).json();
+    expect(report).toMatchObject({internalOk:true,totals:{orderHold:'0',sellerPayable:'0',commissionIncome:'0',refundPayable:'0',reattemptFeeIncome:String(pay.json().amountPaise)}});
+  });
+  it('successful paid retry books the products once and both attempts separately',async()=>{
+    second=(await one("INSERT INTO products(shop_id,category_id,name,price_paise) SELECT shop_id,category_id,'Produce',10000 FROM products RETURNING id")).id;
+    await db.pool.query('UPDATE inventory SET quantity_available=10');
+    const {o,d,trip,collect}=await assigned();
+    await db.pool.query('UPDATE order_items SET perishable=true WHERE product_id=$1',[second]);
+    await call(o.id,'ready');await collect();
+    const id=await absent(d,trip.id);
+    const pay=await request('/orders/'+o.orderId+'/reattempt','POST');
+    expect(pay.statusCode,pay.body).toBe(200);
+    const event=captured(pay.json(),{eventId:'evt-good-retry',gatewayPaymentId:'pay-good-retry'});
+    expect((await webhook(event)).json().result).toBe('confirmed');
+    expect((await request('/seller/attempts/'+id+'/return','POST')).statusCode).toBe(200);
+    await recoverReturns(db.pool,()=>nowMs);await tick();
+    const f=(await d.work()).offers[0];
+    expect((await d.post('offers/'+f.id+'/accept')).statusCode).toBe(200);
+    const secondTrip=(await d.work()).active;
+    expect((await d.post('stops/'+secondTrip.stops[0].id+'/pickup')).statusCode).toBe(200);
+    const code=(await request('/orders/'+o.orderId+'/delivery-code','POST')).json().code;
+    expect((await d.post('trips/'+secondTrip.id+'/deliver',{code})).statusCode).toBe(200);
+    expect((await d.post('trips/'+secondTrip.id+'/deliver',{code})).statusCode).toBe(409);
+    const report=(await request('/admin/reports/financial-reconciliation','GET',undefined,await reviewer())).json();
+    expect(report).toMatchObject({internalOk:true,totals:{orderHold:'0',sellerPayable:'66500',commissionIncome:'3500',
+      reattemptFeeIncome:String(pay.json().amountPaise),driverAccruedPayable:String(2*Number(trip.payPaise))}});
+    expect((await one("SELECT count(*) FROM ledger_transactions WHERE kind='order_allocated'")).count).toBe('1');
+    const claim=(await request('/customer/orders/'+o.orderId+'/claims')).json();
+    expect(claim.items.find((i:{name:string})=>i.name==='Produce').canClaim).toBe(false);
+    expect(claim.items.find((i:{name:string})=>i.name==='Item').canClaim).toBe(true);
   });
   it('permits early assignment but requires seller readiness before pickup', async()=>{
     const o=await prepare();

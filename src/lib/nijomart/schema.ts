@@ -5851,6 +5851,7 @@ checks: {
 emptyTransactions: number;
 unbalancedTransactions: number;
 unallocatedCompletedOrders: number;
+unallocatedRecoveryOrders: number;
 terminalOrNegativeHolds: number;
 captureMismatches: number;
 refundMismatches: number;
@@ -5864,6 +5865,7 @@ refundLiabilityMismatch: number;
 driverBatchLiabilityMismatch: number;
 orderAllocationMismatches: number;
 driverBatchJournalMismatches: number;
+cancelledStatementMismatches: number;
 claimReservationMismatches: number;
 };
 totals: {
@@ -5880,6 +5882,7 @@ bookedGst: string;
 platformFeeIncome: string;
 commissionIncome: string;
 deliveryFeeIncome: string;
+reattemptFeeIncome: string;
 driverCompensationCost: string;
 platformClaimCost: string;
 deliveryContribution: string;
@@ -7815,7 +7818,9 @@ id: string;
 orderId: string;
 shopName: string;
 amount: string;
-deliveredAt: string;
+deliveredAt: string | null;
+eligibleAt: string;
+basis: "delivery" | "reattempt" | "retained_perishable";
 billableAmount: string;
 heldAmount: string;
 waitingAmount: string;
@@ -7963,7 +7968,9 @@ id: string;
 orderId: string;
 shopName: string;
 amount: string;
-deliveredAt: string;
+deliveredAt: string | null;
+eligibleAt: string;
+basis: "delivery" | "reattempt" | "retained_perishable";
 billableAmount: string;
 heldAmount: string;
 waitingAmount: string;
@@ -8540,7 +8547,7 @@ deductions: string;
 net: string;
 id: string;
 destinationId: string;
-status: "ready" | "failed" | "paid" | "transfer_pending";
+status: "ready" | "failed" | "paid" | "cancelled" | "transfer_pending";
 attempts: number;
 transferStartedAt: string | null;
 reference: string | null;
@@ -8619,6 +8626,11 @@ action: "retry";
 expectedNet: string;
 destinationId: string;
 } | {
+action: "cancel";
+expectedNet: string;
+destinationId: string;
+reason: string;
+} | {
 action: "rebind";
 expectedNet: string;
 destinationId: string;
@@ -8635,7 +8647,7 @@ headers: {
 content: {
 "application/json": {
 id: string;
-status: "ready" | "failed" | "paid" | "transfer_pending";
+status: "ready" | "failed" | "paid" | "cancelled" | "transfer_pending";
 net: string;
 destinationId: string;
 reference: string | null;
@@ -8677,6 +8689,7 @@ destination: number;
 };
 legacy: number;
 wrongKind: number;
+cancelledMismatches: number;
 transferPending: number;
 unbatched: {
 count: number;
@@ -8733,7 +8746,7 @@ unbatchedNet: string;
 };
 statements: {
 id: string;
-status: "ready" | "failed" | "paid" | "transfer_pending";
+status: "ready" | "failed" | "paid" | "cancelled" | "transfer_pending";
 net: string;
 reference: string | null;
 paidAt: string | null;

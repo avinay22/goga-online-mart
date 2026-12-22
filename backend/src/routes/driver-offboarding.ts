@@ -35,7 +35,7 @@ export async function offboardingBalance(c:DB,uid:string) {
     (SELECT count(*)::int FROM driver_penalties WHERE driver_id=$1 AND status IN ('proposed','explained')) AS "openPenalties",
     (SELECT count(*)::int FROM delivery_returns r JOIN delivery_attempts a ON a.id=r.attempt_id WHERE a.driver_id=$1 AND r.state='pending') AS "pendingReturns",
     (SELECT count(*)::int FROM payouts WHERE owner_user_id=$1 AND kind='driver' AND NOT manual_driver) AS legacy,
-    (SELECT count(*)::int FROM payouts WHERE owner_user_id=$1 AND manual_driver AND status<>'paid') AS "unpaidBatches",
+    (SELECT count(*)::int FROM payouts WHERE owner_user_id=$1 AND manual_driver AND status NOT IN ('paid','cancelled')) AS "unpaidBatches",
     (SELECT count(*)::int FROM driver_earnings WHERE driver_id=$1 AND payout_id IS NULL) AS "unbatchedCount",
     (SELECT coalesce(sum(amount_paise),0)::text FROM driver_earnings WHERE driver_id=$1 AND payout_id IS NULL) AS "unbatchedNet"`,[uid])).rows[0];
 }
@@ -62,7 +62,7 @@ export function registerDriverOffboarding(app:FastifyInstance,pool:Pool,pepper:s
     if(!profile) throw new HttpError(404,'Driver profile not found');
     const latest=(await pool.query('SELECT '+columns+' FROM driver_offboarding_requests WHERE driver_id=$1 ORDER BY requested_at DESC,id DESC LIMIT 1',[uid])).rows[0]??null;
     const statements=(await pool.query(`SELECT id,status::text,net_paise::text AS net,utr_ref AS reference,paid_at AS "paidAt",
-      offboarding_request_id AS "offboardingRequestId" FROM payouts WHERE owner_user_id=$1 AND manual_driver
+      offboarding_request_id AS "offboardingRequestId" FROM payouts WHERE owner_user_id=$1 AND manual_driver AND status<>'cancelled'
       ORDER BY cutoff_at DESC,id LIMIT 25`,[uid])).rows;
     return reply.header('Cache-Control','no-store').send({profileStatus:profile.status,latest,balance:await offboardingBalance(pool,uid),statements});
   });

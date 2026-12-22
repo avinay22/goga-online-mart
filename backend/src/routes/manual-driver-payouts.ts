@@ -1,5 +1,5 @@
 import { lockOffboarding, offboardingBalance, offboardingParams, requireSettledBatches } from './driver-offboarding.js';
-import { reclassifyDriverBatch } from '../services/financial-ledger.js';
+import { reclassifyDriverBatch, reverseDriverBatch } from '../services/financial-ledger.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Pool, PoolClient } from 'pg';
 import { createCipheriv, createDecipheriv, randomBytes, randomUUID } from 'node:crypto';
@@ -18,7 +18,7 @@ const reference = z.string().trim().regex(/^[A-Za-z0-9/_-]{6,40}$/)
 const money = z.string().regex(/^[1-9]\d*$/);
 const base = { previous: idSchema.nullable(), holderName: text(2, 100) };
 export const driverDestination = z.discriminatedUnion('kind', [
-  z.object({ ...base, kind: z.literal('bank'), accountNumber: z.string().regex(/^\d{6,20}$/), ifsc: z.string().regex(/^[A-Z]{4}0[A-Z0-9]{6}$/) }).strict(),
+  z.object({ ...base, kind: z.literal('bank'), accountNumber: z.string().regex(/^\d{6,20}$/), ifsc: z.string().trim().toUpperCase().regex(/^[A-Z]{4}0[A-Z0-9]{6}$/) }).strict(),
   z.object({ ...base, kind: z.literal('upi'), upiId: z.string().regex(/^[A-Za-z0-9._-]{2,128}@[A-Za-z0-9.-]{2,64}$/) }).strict(),
 ]);
 export const destinationDecision = z.discriminatedUnion('action', [
@@ -33,6 +33,8 @@ export const payoutDecision = z.discriminatedUnion('action', [
   z.object({ action: z.literal('pay'), ...expected, reference, transferredAt: z.string().datetime(), confirmedExternalPayment: z.literal(true) }).strict(),
   z.object({ action: z.literal('fail'), ...expected, confirmedNoTransfer: z.literal(true), evidenceReference: reference, reason: text(5,250) }).strict(),
   z.object({ action: z.literal('retry'), ...expected }).strict(),
+  // Voids a statement whose transfer has not started. Earnings go back to the driver's open balance.
+  z.object({ action: z.literal('cancel'), ...expected, reason: text(5,250) }).strict(),
   z.object({ action: z.literal('rebind'), ...expected, newDestinationId: idSchema, reason: text(5,250) }).strict(),
 ]);
 const conflict = (message: string): never => { throw new HttpError(409,message); };
@@ -86,8 +88,10 @@ const candidates = ` SELECT e.driver_id AS "driverId",cutoff,due,count(*)::int A
  sum(amount_paise)::text AS net,
  (SELECT id FROM payout_accounts a WHERE a.owner_user_id=e.driver_id AND a.driver_manual AND a.is_active AND a.verified_at IS NOT NULL AND a.verified_at<=$1) AS "destinationId",
  EXISTS(SELECT 1 FROM payouts p WHERE p.owner_user_id=e.driver_id AND p.kind='driver' AND NOT p.manual_driver) AS legacy,
- (EXISTS(SELECT 1 FROM payouts p WHERE p.owner_user_id=e.driver_id AND p.manual_driver AND (p.status<>'paid' OR p.cutoff_at=cutoff))
- OR EXISTS(SELECT 1 FROM driver_offboarding_requests r WHERE r.driver_id=e.driver_id AND r.status IN ('approved','closed'))) AS blocked
+ (EXISTS(SELECT 1 FROM payouts p WHERE p.owner_user_id=e.driver_id AND p.manual_driver AND (p.status NOT IN ('paid','cancelled') OR p.cutoff_at=cutoff))
+ OR EXISTS(SELECT 1 FROM driver_offboarding_requests r WHERE r.driver_id=e.driver_id AND r.status IN ('approved','closed'))
+ -- Suspended, removed or deactivated drivers get no automatic statement. Admin decides (final payout path).
+ OR NOT EXISTS(SELECT 1 FROM driver_profiles d JOIN users u ON u.id=d.user_id WHERE d.user_id=e.driver_id AND d.status='approved' AND u.is_active AND u.deleted_at IS NULL)) AS blocked
  FROM driver_earnings e CROSS JOIN period WHERE e.payout_id IS NULL AND e.created_at<=cutoff
  AND ($2::uuid IS NULL OR e.driver_id=$2) GROUP BY e.driver_id,cutoff,due ORDER BY e.driver_id`;
 
@@ -127,7 +131,7 @@ async function ledgerOk(c: DB,p: any,paid: boolean) {
 }
 
 /** Only prepares locked statements. Never initiates an outside transfer. */
-export async function runManualDriverPayouts(pool: Pool,now: Date) {
+export async function runManualDriverPayouts(pool: Pool,now: Date,onError?: (driverId: string,error: unknown) => void) {
   const min=await minimum(pool);
   const rows=(await pool.query(cycle+candidates,[now,null])).rows;
   let created=0,failed=0;
@@ -156,7 +160,7 @@ export async function runManualDriverPayouts(pool: Pool,now: Date) {
         return true;
       });
       if (made) created++;
-    } catch { failed++; } // One invalid driver's statement cannot block everyone else.
+    } catch (e) { failed++; onError?.(row.driverId,e); } // One invalid driver's statement cannot block everyone else.
   }
   return {created,failed};
 }
@@ -246,8 +250,8 @@ export function registerManualDriverPayouts(app: FastifyInstance,pool: Pool,pepp
     const batches=(await pool.query(`SELECT id,owner_user_id AS "driverId",payout_account_id AS "destinationId",cutoff_at AS cutoff,due_at AS due,
       gross_paise AS gross,deductions_paise AS deductions,net_paise AS net,
       CASE WHEN status='ready' AND transfer_started_at IS NOT NULL THEN 'transfer_pending' ELSE status::text END AS status,
-      transfer_attempts AS attempts,transfer_started_at AS "transferStartedAt",utr_ref AS reference,paid_at AS "paidAt",failure_reason AS reason,
-      status<>'paid' AND due_at<$3 AS overdue FROM payouts WHERE manual_driver ORDER BY (status='paid'),cutoff_at DESC,id LIMIT $1 OFFSET $2`,[limit,offset,now])).rows;
+      transfer_attempts AS attempts,transfer_started_at AS "transferStartedAt",utr_ref AS reference,paid_at AS "paidAt",coalesce(cancel_reason,failure_reason) AS reason,
+      status NOT IN ('paid','cancelled') AND due_at<$3 AS overdue FROM payouts WHERE manual_driver ORDER BY (status IN ('paid','cancelled')),cutoff_at DESC,id LIMIT $1 OFFSET $2`,[limit,offset,now])).rows;
     return {enabled,now,minimum:min,pending:pending.map(p=>({...p,eligible:enabled && !p.legacy && !p.blocked && Boolean(p.destinationId) && BigInt(p.net)>=BigInt(min)})),batches};
   });
   app.post('/admin/driver-payouts/run',write,async req=>{
@@ -264,12 +268,30 @@ export function registerManualDriverPayouts(app: FastifyInstance,pool: Pool,pepp
         if (b.action==='pay' && b.reference===p.utr_ref && new Date(b.transferredAt).getTime()===p.paid_at.getTime()) return result(p,true);
         return conflict('Already paid');
       }
+      if (p.status==='cancelled') {
+        if (b.action==='cancel' && b.reason===p.cancel_reason) return {...result(p,true),reason:p.cancel_reason};
+        return conflict('Statement is cancelled');
+      }
       if (!await statementOk(c,p) || !await ledgerOk(c,p,false) || !await ledgerOk(c,p,true)) conflict('Statement or ledger mismatch; reconcile before proceeding');
       const dest=await activeDest(c,p.owner_user_id,now,true);
       if (b.action==='rebind') {
         if (p.transfer_started_at || !dest || dest.id!==b.newDestinationId || dest.id===p.payout_account_id) conflict('Cannot rebind destination');
         await c.query('UPDATE payouts SET payout_account_id=$2,updated_at=$3 WHERE id=$1',[id,b.newDestinationId,now]);
         p.payout_account_id=b.newDestinationId;
+        return {...result(p),reason:b.reason};
+      } else if (b.action==='cancel') {
+        if (!['ready','failed'].includes(p.status) || p.transfer_started_at) conflict('Only a statement with no started transfer can be cancelled');
+        await reverseDriverBatch(c,id,p.owner_user_id,BigInt(p.net_paise),actor);
+        // Copy the exact original lines before removing their active assignment.
+        const archived=await c.query(`INSERT INTO cancelled_driver_payout_lines(id,payout_id,earning_id,amount_paise,note)
+          SELECT id,payout_id,ref_id,amount_paise,note FROM payout_lines WHERE payout_id=$1 AND ref_type='driver_earning'`,[id]);
+        const removed=await c.query('DELETE FROM payout_lines WHERE payout_id=$1',[id]);
+        if(!archived.rowCount || archived.rowCount!==removed.rowCount) conflict('Statement archive mismatch');
+        await c.query('UPDATE driver_earnings SET payout_id=NULL WHERE payout_id=$1',[id]);
+        await c.query(`UPDATE payouts SET status='cancelled',cancelled_at=$2,cancelled_by=$3,cancel_reason=$4,failure_reason=NULL,updated_at=$2 WHERE id=$1`,[id,now,actor,b.reason]);
+        p.status='cancelled';p.cancel_reason=b.reason;
+        if(!(await c.query('SELECT cancelled_driver_statement_ok($1) AS ok',[id])).rows[0].ok)
+          conflict('Cancelled statement archive did not reconcile');
         return {...result(p),reason:b.reason};
       } else if (b.action==='fail') {
         if (p.status!=='ready' || !p.transfer_started_at) conflict('No unresolved transfer');
@@ -338,6 +360,12 @@ export function registerManualDriverPayouts(app: FastifyInstance,pool: Pool,pepp
       if(future.rowCount) conflict('Future-dated earnings need review.');
       const history=(await c.query('SELECT * FROM payouts WHERE owner_user_id=$1 AND manual_driver ORDER BY id FOR UPDATE',[uid])).rows;
       for(const p of history) {
+        if(p.status==='cancelled') {
+          if(!(await c.query('SELECT cancelled_driver_statement_ok($1) AS ok',[p.id])).rows[0].ok ||
+            !await ledgerOk(c,p,false) || !await ledgerOk(c,p,true))
+            conflict('Cancelled statement history must reconcile before closure.');
+          continue;
+        }
         if(p.status!=='paid' || !p.utr_ref || !await statementOk(c,p) || !await ledgerOk(c,p,false) || !await ledgerOk(c,p,true))
           conflict('Driver payment history must reconcile before closure.');
       }
@@ -353,9 +381,11 @@ export function registerManualDriverPayouts(app: FastifyInstance,pool: Pool,pepp
       await c.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
       const rows=(await c.query('SELECT * FROM payouts WHERE manual_driver ORDER BY cutoff_at,id')).rows;
       const checks={statement:0,ledger:0,destination:0};
+      const cancelledMismatches=(await c.query("SELECT count(*)::int AS count FROM payouts p WHERE p.manual_driver AND p.status='cancelled' AND NOT cancelled_driver_statement_ok(p.id)")).rows[0].count;
       const wrongKind=(await c.query("SELECT count(*)::int AS count FROM driver_earnings e JOIN payouts p ON p.id=e.payout_id WHERE p.kind<>'driver'")).rows[0].count;
       let transferPending=0;
       for (const p of rows) {
+        if (p.status==='cancelled') continue; // its reversal is checked by the financial ledger reconciliation
         if (!await statementOk(c,p)) checks.statement++;
         if (!await ledgerOk(c,p,false) || !await ledgerOk(c,p,true)) checks.ledger++;
         if (!(await c.query('SELECT 1 FROM payout_accounts WHERE id=$1 AND owner_user_id=$2 AND driver_manual AND verified_at IS NOT NULL AND manual_verified_by IS NOT NULL AND manual_verification_ref IS NOT NULL',[p.payout_account_id,p.owner_user_id])).rowCount) checks.destination++;
@@ -363,7 +393,7 @@ export function registerManualDriverPayouts(app: FastifyInstance,pool: Pool,pepp
       }
       const legacy=(await c.query("SELECT count(*)::int AS count FROM payouts WHERE kind='driver' AND NOT manual_driver")).rows[0].count;
       const unbatched=(await c.query('SELECT count(*)::int AS count,coalesce(sum(amount_paise),0)::text AS net FROM driver_earnings WHERE payout_id IS NULL')).rows[0];
-      return {ok:!legacy && !wrongKind && Object.values(checks).every(v=>v===0),checks,legacy,wrongKind,transferPending,unbatched,batches:rows.length};
+      return {ok:!legacy && !wrongKind && !cancelledMismatches && Object.values(checks).every(v=>v===0),checks,legacy,wrongKind,cancelledMismatches,transferPending,unbatched,batches:rows.length};
     });
   });
 }

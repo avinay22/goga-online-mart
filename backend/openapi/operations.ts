@@ -897,14 +897,14 @@ route(
 );
 route('get /admin/reports/financial-reconciliation','Reconcile internal V1 financial ledger',finance,
   obj({internalOk:bool,externalBankReconciled:z.literal(false),taxReviewRequired:z.literal(true),
-    checks:obj({emptyTransactions:n,unbalancedTransactions:n,unallocatedCompletedOrders:n,terminalOrNegativeHolds:n,
+    checks:obj({emptyTransactions:n,unbalancedTransactions:n,unallocatedCompletedOrders:n,unallocatedRecoveryOrders:n,terminalOrNegativeHolds:n,
       captureMismatches:n,refundMismatches:n,sellerPaymentMismatches:n,driverEarningMismatches:n,
       unclassifiedDriverAdjustments:n,legacyDriverPayouts:n,sellerLiabilityMismatches:n,driverAccrualMismatches:n,
-      refundLiabilityMismatch:n,driverBatchLiabilityMismatch:n,orderAllocationMismatches:n,driverBatchJournalMismatches:n,claimReservationMismatches:n}),
+      refundLiabilityMismatch:n,driverBatchLiabilityMismatch:n,orderAllocationMismatches:n,driverBatchJournalMismatches:n,cancelledStatementMismatches:n,claimReservationMismatches:n}),
     totals:obj({gatewayClearing:money,bankRecordedNet:money,orderHold:money,refundPayable:money,expectedRefundPayable:money,
       sellerPayable:money,driverAccruedPayable:money,driverBatchedPayable:money,expectedDriverBatchedPayable:money,
       bookedGst:money,platformFeeIncome:money,commissionIncome:money,deliveryFeeIncome:money,
-      driverCompensationCost:money,platformClaimCost:money,deliveryContribution:money})}),
+      reattemptFeeIncome:money,driverCompensationCost:money,platformClaimCost:money,deliveryContribution:money})}),
   {note:'Internal ledger only, all amounts integer paise. Historical/unclassified events are flagged; does not certify external bank matching or tax treatment.'});
 route(
   'get /admin/reports/daily',
@@ -1055,7 +1055,7 @@ import {sellerPreviewQuery} from '../src/routes/seller-preview.js';
 const tally=obj({count:n,amount:money});
 const nextBill=obj({sellerId:id,now:time,cutoff:time,due:time,deliveredBy:time,destinationVerified:bool,billable:tally,waiting:tally,
   held:tally,deductions:tally,net:money,willBill:bool,
-  orders:list(obj({id,orderId:id,shopName:str,amount:money,deliveredAt:time,billableAmount:money,heldAmount:money,waitingAmount:money,status:z.enum(['billable','waiting','held','partially_held'])}))});
+  orders:list(obj({id,orderId:id,shopName:str,amount:money,deliveredAt:maybeTime,eligibleAt:time,basis:z.enum(['delivery','reattempt','retained_perishable']),billableAmount:money,heldAmount:money,waitingAmount:money,status:z.enum(['billable','waiting','held','partially_held'])}))});
 const nextBillNote='Read only. Shows the next bill: Friday 13:00 IST (due Saturday 10:00) or Tuesday 19:00 IST (due Wednesday 19:00). Billable, waiting and held are remaining amounts, not original order totals. A known dispute holds only its amount; an unallocated or unknown dispute holds the affected balance. A partially held order contributes to both billable and held counts. Waiting amounts are inside the configured claim window. A total that is not positive makes no bill and rolls forward. Amounts are paise strings.';
 route('get /admin/seller-settlements/preview','Preview one seller\'s next bill',finance,nextBill,{query:sellerPreviewQuery,note:nextBillNote});
 import {billsQuery,payBody,failBody} from '../src/routes/seller-bills.js';
@@ -1093,7 +1093,7 @@ route('post /admin/driver-settlements/{id}/decision','Simulate payment, failure 
 
 import * as manual from '../src/routes/manual-driver-payouts.js';
 const manualDestination=obj({id,driverId:id,kind:z.enum(['bank','upi']),last4:str,verifiedAt:maybeTime,active:bool});
-const manualState=z.enum(['ready','failed','paid','transfer_pending']);
+const manualState=z.enum(['ready','failed','paid','cancelled','transfer_pending']);
 const manualResult=obj({id,status:manualState,net:money,destinationId:id,reference:nullable,repeated:bool,evidenceReference:str.optional(),reason:str.optional()});
 route('get /driver/payout-destination','Read masked destination and unpaid balance',driverSession,obj({enabled:bool,destination:manualDestination.nullable(),available:money,minimum:money,thresholdReached:bool}));
 route('put /driver/payout-destination','Submit encrypted payout destination for manual finance verification',driverSession,obj({id,kind:z.enum(['bank','upi'])}),{body:manual.driverDestination,example:{previous:null,kind:'bank',holderName:'Test Driver',accountNumber:'000000123456',ifsc:'TEST0000000'},errors:[403,409]});
@@ -1102,8 +1102,8 @@ route('get /admin/driver-payout-destinations/{id}/details','Retrieve active dest
 route('post /admin/driver-payout-destinations/{id}/decision','Verify ownership manually or reject a destination',finance,obj({id,status:z.enum(['verified','rejected']),reason:str}),{body:manual.destinationDecision,example:{action:'verify',method:'bank_evidence',reference:'EVIDENCE001',confirmedOwner:true,reason:'Ownership checked externally'},errors:[403,404,409]});
 route('get /admin/driver-payouts','Review real driver settlement eligibility and prepared statements',finance,obj({enabled:bool,now:time,minimum:money,pending:list(obj({...summary,count:n,destinationId:id.nullable(),legacy:bool,blocked:bool,eligible:bool})),batches:list(obj({...summary,id,destinationId:id,status:manualState,attempts:n,transferStartedAt:maybeTime,reference:nullable,paidAt:maybeTime,reason:nullable,overdue:bool}))}),{query:page});
 route('post /admin/driver-payouts/run','Prepare eligible daily driver statements; no transfer',finance,obj({created:n,failed:n}),{errors:[403],note:'Automatically scheduled when enabled; fresh Finance can catch up. Eligible net must meet the configured minimum, with an active verified destination and no unresolved/legacy batch.'});
-route('post /admin/driver-payouts/{id}/decision','Reserve, record, fail, retry or rebind a manual payout',finance,manualResult,{body:manual.payoutDecision,example:{action:'begin',expectedNet:'80000',destinationId:'a6489a7d-f855-4a2f-8552-98fd347b7341'},errors:[403,404,409],note:'Fresh verification and matching statement required. Begin only reserves; pay records an independently completed transfer. No provider calls.'});
-route('get /admin/driver-payouts/reconciliation','Check internal driver statement and ledger integrity',finance,obj({ok:bool,checks:obj({statement:n,ledger:n,destination:n}),legacy:n,wrongKind:n,transferPending:n,unbatched:obj({count:n,net:money}),batches:n}),{note:'No bank API: this is internal reconciliation, not independent confirmation of bank transfers.'});
+route('post /admin/driver-payouts/{id}/decision','Reserve, record, fail, retry, cancel or rebind a manual payout',finance,manualResult,{body:manual.payoutDecision,example:{action:'begin',expectedNet:'80000',destinationId:'a6489a7d-f855-4a2f-8552-98fd347b7341'},errors:[403,404,409],note:'Fresh verification and matching statement required. Begin only reserves; pay records an independently completed transfer. No provider calls.'});
+route('get /admin/driver-payouts/reconciliation','Check internal driver statement and ledger integrity',finance,obj({ok:bool,checks:obj({statement:n,ledger:n,destination:n}),legacy:n,wrongKind:n,cancelledMismatches:n,transferPending:n,unbatched:obj({count:n,net:money}),batches:n}),{note:'No bank API: this is internal reconciliation, not independent confirmation of bank transfers.'});
 
 
 import * as offboarding from '../src/routes/driver-offboarding.js';

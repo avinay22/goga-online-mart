@@ -6,8 +6,10 @@ import { loadSellerSchedule, nextSellerCutoff, sellerCycle } from './seller-cycl
 // re-issue a recorded obligation. Finance can investigate those bills separately.
 const planSql = `
 WITH sales AS (
-  SELECT s.id,s.order_id,sh.name AS shop_name,s.seller_payable_paise AS original,
-    o.customer_id,o.payment_status,d.delivered_at,
+  SELECT s.id,s.order_id,sh.name AS shop_name,coalesce(s.recovery_seller_payable_paise,s.seller_payable_paise) AS original,
+    o.customer_id,o.payment_status,d.delivered_at,coalesce(o.recovery_settled_at,d.delivered_at) AS eligible_at,
+    CASE WHEN o.recovery_settled_at IS NULL THEN 'delivery'
+      WHEN o.status='completed' THEN 'reattempt' ELSE 'retained_perishable' END AS basis,
     (EXISTS(SELECT 1 FROM refunds r WHERE r.order_id=o.id AND r.issue_report_id IS NOT NULL AND r.status='completed')
       AND NOT EXISTS(SELECT 1 FROM refunds r JOIN payments p ON p.id=r.payment_id
         WHERE r.order_id=o.id AND p.purpose='order' AND r.status='completed'
@@ -17,14 +19,16 @@ WITH sales AS (
       WHERE l.ref_type='shop_order' AND l.ref_id=s.id),0)::bigint AS issued
   FROM shop_orders s JOIN shops sh ON sh.id=s.shop_id JOIN orders o ON o.id=s.order_id
   JOIN deliveries d ON d.order_id=o.id
-  WHERE sh.seller_user_id=$1 AND o.status='completed' AND s.status='delivered'
-    AND d.status='delivered' AND o.payment_status IN ('paid','partially_refunded','refunded')
+  WHERE sh.seller_user_id=$1 AND o.payment_status IN ('paid','partially_refunded','refunded')
+    AND ((o.status='completed' AND d.attempt_no=1 AND s.status='delivered' AND d.status='delivered')
+      OR (o.recovery_settled_at IS NOT NULL AND s.recovery_seller_payable_paise IS NOT NULL))
 ),
 -- Attribution must identify an actual shop order on this parent order. Conflicting
 -- item/shop references and order-wide claims are deliberately not guessed.
-claims AS (
+claims_base AS (
   SELECT i.id,i.order_id,i.order_item_id,i.status,i.created_at,i.claim_kind,
     coalesce(i.refund_paise,oi.line_total_paise) AS amount,
+    oi.line_total_paise AS item_total,oi.commission_paise AS item_commission,
     target.id AS target,
     (target.id IS NOT NULL AND target.order_id=i.order_id
       AND (i.order_item_id IS NULL OR oi.id IS NOT NULL)
@@ -34,8 +38,17 @@ claims AS (
   LEFT JOIN shop_orders target ON target.id=coalesce(oi.shop_order_id,i.shop_order_id)
   WHERE i.status='open' OR (i.status IN ('approved','resolved') AND i.bearer='seller')
 ),
+-- What the seller actually bears for a structured claim: the item value minus the
+-- platform commission on it (rounded half up). Older claims keep the full amount.
+claims AS (
+  SELECT b.*,CASE WHEN b.claim_kind IS NOT NULL
+      THEN seller_claim_charge(b.amount,b.item_total,b.item_commission)
+      ELSE b.amount END AS charge
+  FROM claims_base b
+),
 refunds_scoped AS (
-  SELECT r.id,r.order_id,r.order_item_id,r.status,r.created_at,r.amount_paise AS amount,r.issue_report_id,
+  SELECT r.id,r.order_id,r.order_item_id,r.status,r.created_at,r.amount_paise AS amount,
+    coalesce(r.seller_charge_paise,r.amount_paise) AS charge,r.issue_report_id,
     target.id AS target,
     (target.id IS NOT NULL AND target.order_id=r.order_id
       AND (r.order_item_id IS NULL OR oi.id IS NOT NULL)
@@ -63,11 +76,11 @@ balances AS (
   SELECT s.*,
     greatest(s.original-s.issued,0) AS remaining,
     EXISTS (SELECT 1 FROM claim_reserves i WHERE i.order_id=s.order_id
-      AND (i.valid IS NOT TRUE OR (i.target=s.id AND i.amount IS NULL)))
+      AND (i.valid IS NOT TRUE OR (i.target=s.id AND i.charge IS NULL)))
     OR EXISTS (SELECT 1 FROM refunds_scoped r WHERE r.order_id=s.order_id AND r.valid IS NOT TRUE) AS ambiguous,
-    coalesce((SELECT sum(i.amount) FROM claim_reserves i WHERE i.valid AND i.target=s.id),0)
-    +coalesce((SELECT sum(r.amount) FROM refunds_scoped r WHERE r.valid AND r.target=s.id AND r.status<>'completed'),0) AS reserve,
-    coalesce((SELECT sum(r.amount) FROM refunds_scoped r WHERE r.valid AND r.target=s.id AND r.status='completed' AND NOT r.deducted),0) AS completed_due
+    coalesce((SELECT sum(i.charge) FROM claim_reserves i WHERE i.valid AND i.target=s.id),0)
+    +coalesce((SELECT sum(r.charge) FROM refunds_scoped r WHERE r.valid AND r.target=s.id AND r.status<>'completed'),0) AS reserve,
+    coalesce((SELECT sum(r.charge) FROM refunds_scoped r WHERE r.valid AND r.target=s.id AND r.status='completed' AND NOT r.deducted),0) AS completed_due
   FROM sales s
 ),
 amounts AS (
@@ -83,25 +96,25 @@ amounts AS (
 ),
 planned AS (
   SELECT a.*,
-    CASE WHEN delivered_at>$2 THEN amount ELSE 0 END AS waiting,
-    CASE WHEN delivered_at<=$2 THEN CASE WHEN ambiguous THEN amount ELSE least(amount,reserve) END ELSE 0 END AS held,
-    CASE WHEN delivered_at<=$2 AND NOT ambiguous THEN greatest(amount-reserve,0) ELSE 0 END AS billable
+    CASE WHEN eligible_at>$2 THEN amount ELSE 0 END AS waiting,
+    CASE WHEN eligible_at<=$2 THEN CASE WHEN ambiguous THEN amount ELSE least(amount,reserve) END ELSE 0 END AS held,
+    CASE WHEN eligible_at<=$2 AND NOT ambiguous THEN greatest(amount-reserve,0) ELSE 0 END AS billable
   FROM amounts a
 ),
 deductions AS (
-  SELECT r.id,r.amount FROM refunds_scoped r JOIN planned s ON r.target=s.id
+  SELECT r.id,r.charge AS amount FROM refunds_scoped r JOIN planned s ON r.target=s.id
   WHERE r.valid AND r.status='completed' AND NOT r.deducted
     AND NOT s.ambiguous AND (s.issued>0 OR s.billable>0)
 )
 SELECT
   coalesce((SELECT json_agg(json_build_object('id',id,'orderId',order_id,'shopName',shop_name,
-    'amount',amount::text,'deliveredAt',delivered_at,'billableAmount',billable::text,
+    'amount',amount::text,'deliveredAt',delivered_at,'eligibleAt',eligible_at,'basis',basis,'billableAmount',billable::text,
     'heldAmount',held::text,'waitingAmount',waiting::text)
-    ORDER BY delivered_at,id) FROM planned WHERE amount>0),'[]') AS orders,
+    ORDER BY eligible_at,id) FROM planned WHERE amount>0),'[]') AS orders,
   coalesce((SELECT json_agg(json_build_object('id',id,'amount',amount::text) ORDER BY id) FROM deductions),'[]') AS refunds
 `;
 
-type OrderPlan = { id: string; orderId: string; shopName: string; amount: string; deliveredAt: string;
+type OrderPlan = { id: string; orderId: string; shopName: string; amount: string; deliveredAt: string|null; eligibleAt: string; basis: 'delivery'|'reattempt'|'retained_perishable';
   billableAmount: string; heldAmount: string; waitingAmount: string };
 type RefundPlan = { id: string; amount: string };
 type Plan = { orders: OrderPlan[]; refunds: RefundPlan[] };
@@ -117,8 +130,8 @@ async function sellerPlan(db: QueryDb, sellerId: string, deliveredBy: Date) {
 }
 
 const sellerCandidates = `SELECT DISTINCT sh.seller_user_id AS id FROM shops sh JOIN shop_orders s ON s.shop_id=sh.id
-  WHERE sh.seller_user_id IS NOT NULL AND s.status='delivered' AND (
-    s.seller_payable_paise > coalesce((SELECT sum(greatest(l.amount_paise,0)) FROM payout_lines l
+  WHERE sh.seller_user_id IS NOT NULL AND (s.status='delivered' OR s.recovery_seller_payable_paise IS NOT NULL) AND (
+    coalesce(s.recovery_seller_payable_paise,s.seller_payable_paise) > coalesce((SELECT sum(greatest(l.amount_paise,0)) FROM payout_lines l
       JOIN payouts p ON p.id=l.payout_id AND p.kind='seller'
       WHERE l.ref_type='shop_order' AND l.ref_id=s.id),0)
     OR EXISTS (SELECT 1 FROM refunds r LEFT JOIN order_items ri ON ri.id=r.order_item_id
@@ -135,9 +148,10 @@ export async function billSeller(c: PoolClient, sellerId: string, cutoff: Date, 
   if ((await c.query("SELECT 1 FROM payouts WHERE kind='seller' AND owner_user_id=$1 AND cutoff_at=$2", [sellerId, cutoff])).rowCount)
     return null;
   // Lock parent orders in stable order, consistent with refund processing.
-  await c.query(`SELECT o.id FROM orders o WHERE o.status='completed' AND EXISTS (
+  await c.query(`SELECT o.id FROM orders o WHERE o.status IN ('completed','cancelled') AND EXISTS (
     SELECT 1 FROM shop_orders s JOIN shops sh ON sh.id=s.shop_id
-    WHERE s.order_id=o.id AND s.status='delivered' AND sh.seller_user_id=$1)
+    WHERE s.order_id=o.id AND sh.seller_user_id=$1 AND ((o.status='completed' AND s.status='delivered')
+      OR (o.recovery_settled_at IS NOT NULL AND s.recovery_seller_payable_paise IS NOT NULL)))
     ORDER BY o.id FOR UPDATE OF o`, [sellerId]);
   const { payableOrders: orders, refunds, gross, taken, net } = await sellerPlan(c, sellerId, deliveredBy);
   if (net <= 0n) return null;
@@ -147,7 +161,10 @@ export async function billSeller(c: PoolClient, sellerId: string, cutoff: Date, 
     [sellerId, cutoff, gross.toString(), taken.toString(), net.toString(), due])).rows[0];
   await c.query(
     `INSERT INTO payout_lines(payout_id,ref_type,ref_id,amount_paise,note)
-     SELECT $1,'shop_order',x.id,x.amount,'Delivered order balance' FROM unnest($2::uuid[],$3::bigint[]) AS x(id,amount)`,
+     SELECT $1,'shop_order',x.id,x.amount,CASE WHEN o.recovery_settled_at IS NULL THEN 'Delivered order balance'
+       WHEN o.status='completed' THEN 'Reattempt order balance' ELSE 'Verified retained perishable balance' END
+     FROM unnest($2::uuid[],$3::bigint[]) AS x(id,amount)
+     JOIN shop_orders s ON s.id=x.id JOIN orders o ON o.id=s.order_id`,
     [bill.id, orders.map(o=>o.id), orders.map(o=>o.billableAmount)]);
   await c.query(
     `INSERT INTO payout_lines(payout_id,ref_type,ref_id,amount_paise,note)
@@ -205,7 +222,7 @@ export async function sellerNextBill(pool: Pool, sellerId: string, now: Date) {
   const verified = (await pool.query(
     `SELECT EXISTS (SELECT 1 FROM payout_accounts a WHERE a.owner_user_id=$1 AND a.is_active AND a.verified_at IS NOT NULL
        AND NOT a.demo_driver AND NOT a.demo_failed AND NOT a.driver_manual) AS ok`, [sellerId])).rows[0].ok as boolean;
-  const orders: NextBillOrder[] = plan.orders.map(o=>({ ...o, deliveredAt: new Date(o.deliveredAt).toISOString(),
+  const orders: NextBillOrder[] = plan.orders.map(o=>({ ...o, deliveredAt: o.deliveredAt ? new Date(o.deliveredAt).toISOString() : null, eligibleAt: new Date(o.eligibleAt).toISOString(),
     status: BigInt(o.waitingAmount)>0n ? 'waiting' : BigInt(o.heldAmount)>0n ?
       (BigInt(o.billableAmount)>0n ? 'partially_held' : 'held') : 'billable' }));
   return { sellerId, now: now.toISOString(), cutoff: cutoff.toISOString(), due: due.toISOString(), deliveredBy: deliveredBy.toISOString(),
@@ -238,8 +255,8 @@ export async function reconcileSellerBills(pool: Pool, now: Date) {
       `SELECT count(*)::int AS n FROM (
         SELECT s.id FROM shop_orders s JOIN payout_lines l ON l.ref_type='shop_order' AND l.ref_id=s.id
         JOIN payouts p ON p.id=l.payout_id AND p.kind='seller'
-        GROUP BY s.id,s.seller_payable_paise
-        HAVING sum(greatest(l.amount_paise,0))>s.seller_payable_paise OR bool_or(l.amount_paise<=0)) bad`) },
+        GROUP BY s.id,s.seller_payable_paise,s.recovery_seller_payable_paise
+        HAVING sum(greatest(l.amount_paise,0))>coalesce(s.recovery_seller_payable_paise,s.seller_payable_paise) OR bool_or(l.amount_paise<=0)) bad`) },
     { name: 'No unallocated seller-borne refund requires review', n: await count(
       `SELECT count(*)::int AS n FROM refunds r LEFT JOIN order_items ri ON ri.id=r.order_item_id
         LEFT JOIN shop_orders s ON s.id=coalesce(ri.shop_order_id,r.shop_order_id)

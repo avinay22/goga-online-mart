@@ -6,6 +6,8 @@ import { auditedChange } from '../src/routes/admin-reviews.js';
 import { buildApp } from '../src/app.js';
 import { generateOpaqueToken, hmacSha256Hex } from '../src/services/crypto.js';
 import { MockGateway } from '../src/services/gateway.js';
+import { transaction } from '../src/services/dispatch.js';
+import { postLedger } from '../src/services/ledger.js';
 
 it('scopes confirmations to one shop, rolls back mixed selections and serializes duplicate decisions', async () => {
   const db = await createScratchDatabase(false);
@@ -43,30 +45,38 @@ it('scopes confirmations to one shop, rolls back mixed selections and serializes
 });
 
 it('preserves the refusal reason on final cancellation after perishable disposal', async()=>{
-  const db=await createScratchDatabase(false);
+  const db=await createScratchDatabase();
   try {
-    await db.pool.query(`
-      CREATE TABLE settings(key text,value int);
-      INSERT INTO settings VALUES('failed.return_confirm_hours',24);
-      CREATE TABLE orders(id int PRIMARY KEY,status text,cancelled_at timestamptz,cancel_reason text);
-      CREATE TABLE deliveries(id int,order_id int,status text,mode text);
-      CREATE TABLE delivery_attempts(id int,delivery_id int,status text,resolved_at timestamptz,
-        retry_until timestamptz,retry_paid_at timestamptz,failure_kind text);
-      CREATE TABLE shop_orders(order_id int,status text);
-      CREATE TABLE delivery_returns(attempt_id int,item_id int,state text,created_at timestamptz,escalated_at timestamptz);
-      CREATE TABLE order_items(id int,line_total_paise int,perishable boolean);
-      INSERT INTO orders VALUES(1,'placed'),(2,'placed');
-      INSERT INTO deliveries VALUES(1,1,'failed','on_demand'),(2,2,'failed','on_demand');
-      INSERT INTO delivery_attempts(id,delivery_id,status,failure_kind) VALUES
-        (1,1,'failed_customer_unavailable','refused'),(2,2,'failed_customer_unavailable','unavailable');
-      INSERT INTO order_items VALUES(1,500,true),(2,500,true);
-      INSERT INTO delivery_returns VALUES(1,1,'disposed'),(2,2,'disposed');`);
+    const q=db.pool.query.bind(db.pool);
+    const customer=(await q("INSERT INTO users(phone) VALUES('+919000003010') RETURNING id")).rows[0].id;
+    const seller=(await q("INSERT INTO users(phone) VALUES('+919000003011') RETURNING id")).rows[0].id;
+    const shop=(await q("INSERT INTO shops(seller_user_id,name,address_text,lat,lng,onboarding_status) VALUES($1,'Recovery fixture','Test',0,0,'approved') RETURNING id",[seller])).rows[0].id;
+    const product=(await q("INSERT INTO products(shop_id,category_id,name,price_paise,is_perishable,is_active) SELECT $1,id,'Produce',500,true,false FROM categories WHERE slug='pharmacy' RETURNING id",[shop])).rows[0].id;
+    for(const [index,kind] of ['refused','unavailable'].entries()) {
+      const order=(await q(`INSERT INTO orders(customer_id,mode,status,payment_status,delivery_address_text,delivery_lat,delivery_lng,
+        rule_version,distance_m,town_pricing,items_total_paise,platform_fee_paise,delivery_fee_paise,gst_paise,total_payable_paise)
+        VALUES($1,'on_demand','placed','paid','Test',0,0,1,100,true,500,100,300,0,900) RETURNING id`,[customer])).rows[0].id;
+      const so=(await q("INSERT INTO shop_orders(order_id,shop_id,status,items_total_paise,commission_paise,seller_payable_paise) VALUES($1,$2,'picked_up',500,50,450) RETURNING id",[order,shop])).rows[0].id;
+      const item=(await q("INSERT INTO order_items(shop_order_id,product_id,name_snapshot,qty,unit_price_paise,line_total_paise,commission_bp,commission_paise) VALUES($1,$2,'Produce',1,500,500,1000,50) RETURNING id",[so,product])).rows[0].id;
+      const delivery=(await q("INSERT INTO deliveries(order_id,mode,status,full_fee_paise,driver_earning_paise) VALUES($1,'on_demand','failed',300,0) RETURNING id",[order])).rows[0].id;
+      const attempt=(await q("INSERT INTO delivery_attempts(delivery_id,attempt_no,status,proof_ok,failure_kind) VALUES($1,1,'failed_customer_unavailable',true,$2) RETURNING id",[delivery,kind])).rows[0].id;
+      await q("INSERT INTO delivery_returns(attempt_id,item_id,state,confirmed_by,confirmed_at) VALUES($1,$2,'disposed',$3,now())",[attempt,item,seller]);
+      // Keep the second order without a capture journal: resolution still records
+      // the true cancellation reason, but must not invent seller liability.
+      if(index===0) {
+        await q("INSERT INTO payments(order_id,gateway,gateway_order_id,gateway_payment_id,amount_paise,status,captured_at) VALUES($1,'mock','recovery-fixture','recovery-fixture',900,'captured',now())",[order]);
+        await transaction(db.pool,c=>postLedger(c,{kind:'customer_payment',orderId:order,key:'capture:mock:recovery-fixture',debit:'GATEWAY_CLEARING',credit:'ORDER_HOLD',amountPaise:900}));
+      }
+    }
     await recoverReturns(db.pool);
-    expect((await db.pool.query('SELECT cancel_reason FROM orders ORDER BY id')).rows)
-      .toEqual([{cancel_reason:'Customer refused delivery'},{cancel_reason:'Customer unavailable'}]);
+    await recoverReturns(db.pool);
+    expect((await q('SELECT cancel_reason,recovery_settled_at IS NOT NULL AS allocated FROM orders ORDER BY order_no')).rows)
+      .toEqual([{cancel_reason:'Customer refused delivery',allocated:true},{cancel_reason:'Customer unavailable',allocated:false}]);
+    expect((await q("SELECT recovery_seller_payable_paise FROM shop_orders WHERE recovery_seller_payable_paise IS NOT NULL")).rows)
+      .toEqual([{recovery_seller_payable_paise:'450'}]);
+    expect((await q("SELECT count(*)::int AS n FROM ledger_transactions WHERE kind='order_allocated'")).rows[0].n).toBe(1);
   } finally { await db.cleanup(); }
 });
-
 it('requires driver login for reading and submitting problem reports',async()=>{
   const db=await createScratchDatabase();
   try {

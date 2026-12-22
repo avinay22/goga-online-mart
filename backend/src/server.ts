@@ -79,7 +79,9 @@ async function main(): Promise<void> {
     if (driverBilling) return;
     driverBilling = true;
     try {
-      const result = await runManualDriverPayouts(pool, new Date());
+      const result = await runManualDriverPayouts(pool, new Date(), (driverId, error) =>
+        app.log.warn({ driverId, code: typeof (error as { code?: unknown } | null)?.code==='string' &&
+          /^[A-Z0-9_]{1,32}$/.test((error as { code: string }).code) ? (error as { code: string }).code : 'STATEMENT_ERROR' }, 'Driver statement could not be prepared'));
       if (result.failed) app.log.warn({ failed: result.failed }, 'Driver statements require review');
     } catch { app.log.error('Driver statement preparation failed'); }
     finally { driverBilling = false; }
