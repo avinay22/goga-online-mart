@@ -3,6 +3,7 @@ import { problemBody, resolveBody, reportsQuery, problemCategories } from '../sr
 import {evidence,returnConfirmation} from '../src/services/recovery.js';
 import * as acct from '../src/routes/accounts.js';
 import { locationSchema } from '../src/routes/availability.js';
+import { pushTokenBody } from '../src/routes/driver-push.js';
 import { z } from 'zod';
 import * as auth from '../src/routes/auth.js';
 import * as driver from '../src/routes/driver.js';
@@ -98,6 +99,11 @@ route(
   obj({ userId: id, roles: list(z.enum(['customer', 'seller', 'driver'])) }),
 );
 const driverSession = 'Device session after driver password or PIN login';
+route('put /driver/push-token', 'Register or replace the current approved driver device push token', driverSession,
+  obj({registered:z.literal(true)}), {body:pushTokenBody,example:{token:'ExpoPushToken[synthetic_example_token]'},errors:[403,409,503],
+    note:'Requires an approved active driver, verified email, and password-authenticated current device. No token is returned.'});
+route('delete /driver/push-token', 'Unregister push notifications for the current device', device,
+  obj({registered:z.literal(false)}), {errors:[503]});
 route('get /driver/availability', 'Read this device’s driver status', driverSession,
   obj({ status: z.enum(['pending','approved','suspended','removed']), vehicleType: str,
     bagCapacity:n, emailVerified:bool, online:bool, maxAgeSeconds:n }));

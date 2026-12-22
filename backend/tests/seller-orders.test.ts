@@ -1386,7 +1386,11 @@ describe('seller order lifecycle (real Postgres)', () => {
     await tick();
     // Both drivers must see their offers before either can accept. Otherwise
     // the winner may remove the second driver's offer before its GET returns.
-    const offers = await Promise.all(drivers.map(async (d) => (await d.work()).offers[0]));
+    const offers = await Promise.all(drivers.map(async (d) => {
+      const { offers } = await d.work();
+      expect(offers).toHaveLength(1);
+      return offers[0];
+    }));
     expect(offers.every(Boolean)).toBe(true);
     expect(offers[0].id).not.toBe(offers[1].id);
     const results = await Promise.all(

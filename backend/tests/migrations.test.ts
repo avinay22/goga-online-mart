@@ -34,7 +34,7 @@ describe('Migrations and V1/V2 schema integrity (real Postgres)', () => {
     ).toBe('nijomart_test');
   });
 
-  it('applies migrations 1 to 24 and 30 to 39 on a fresh DB, verifies 66 public tables, and passes all SQL test suites', async () => {
+  it('applies migrations 1 to 24 and 30 to 40 on a fresh DB, verifies 68 public tables, and passes all SQL test suites', async () => {
     db = await createScratchDatabase(false);
 
     const firstRun = await runMigrations(db.pool, MIGRATIONS_DIR);
@@ -66,6 +66,7 @@ describe('Migrations and V1/V2 schema integrity (real Postgres)', () => {
       '20261219_000030_seller_bill_schedule.sql',
       '20261219_000031_seller_bills.sql',
       '20261219_000032_seller_payment_reference.sql',
+      '20261220_000040_driver_offer_push.sql',
       '20261221_000033_seller_partial_hold.sql',
       '20261221_000034_structured_customer_claims.sql',
       '20261221_000035_manual_driver_payouts.sql',
@@ -107,6 +108,7 @@ describe('Migrations and V1/V2 schema integrity (real Postgres)', () => {
       '20261219_000030_seller_bill_schedule.sql',
       '20261219_000031_seller_bills.sql',
       '20261219_000032_seller_payment_reference.sql',
+      '20261220_000040_driver_offer_push.sql',
       '20261221_000033_seller_partial_hold.sql',
       '20261221_000034_structured_customer_claims.sql',
       '20261221_000035_manual_driver_payouts.sql',
@@ -116,13 +118,13 @@ describe('Migrations and V1/V2 schema integrity (real Postgres)', () => {
       '20261221_000039_recovery_financial_allocation.sql',
     ]);
 
-    // 45 V1 tables + email_tokens + 6 from migration 4 + shop_fines + 3 admin tables + 5 account tables + delivery_returns + driver_problem_reports + seller_bill_runs + driver_offboarding_requests + cancelled_driver_payout_lines = 66 public domain tables (plus schema_migrations with RLS enabled)
+    // 45 V1 tables + email_tokens + 6 from migration 4 + shop_fines + 3 admin tables + 5 account tables + delivery_returns + driver_problem_reports + seller_bill_runs + driver_offboarding_requests + cancelled_driver_payout_lines + two push tables = 68 public domain tables (plus schema_migrations with RLS enabled)
     const tableCountRes = await db.pool.query<{ cnt: number }>(
       `SELECT count(*)::int AS "cnt"
        FROM pg_tables
        WHERE schemaname = 'public' AND tablename <> 'schema_migrations'`,
     );
-    expect(tableCountRes.rows[0]?.cnt).toBe(66);
+    expect(tableCountRes.rows[0]?.cnt).toBe(68);
     const rounding=(await db.pool.query(`SELECT seller_claim_charge(50000,50000,2500)::text AS full,
       seller_claim_charge(30000,60000,3000)::text AS partial,
       seller_claim_charge(1,2,1)::text AS half,
