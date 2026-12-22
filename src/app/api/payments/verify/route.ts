@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { blockLegacyApi } from "@/lib/nijomart/legacy-api-guard";
 import { z } from "zod";
 import { getWebsiteSession } from "@/server/auth/shop-credentials";
 import { confirmUpiPayment } from "@/server/services/checkout";
@@ -12,6 +13,8 @@ const verifySchema = z.object({
 });
 
 export async function POST(req: NextRequest) {
+  const legacyBlock = blockLegacyApi();
+  if (legacyBlock) return legacyBlock;
   try {
     const session = await getWebsiteSession();
     if (!session) {

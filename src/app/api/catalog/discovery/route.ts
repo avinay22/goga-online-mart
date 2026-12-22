@@ -1,8 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
+import { blockLegacyApi } from "@/lib/nijomart/legacy-api-guard";
 import { MOCK_CATEGORIES, MOCK_PRODUCTS, MOCK_SHOPS } from "@/lib/mock-data";
 import { APPROVED_BUSINESS_CATEGORIES } from "@/lib/constants/categories";
 
 export async function GET(req: NextRequest) {
+  const legacyBlock = blockLegacyApi();
+  if (legacyBlock) return legacyBlock;
   const { searchParams } = new URL(req.url);
   const categorySlug = searchParams.get("categorySlug")?.trim() || "";
   const subcategorySlug = searchParams.get("subcategorySlug")?.trim() || "";

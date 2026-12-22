@@ -1,8 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
+import { blockLegacyApi } from "@/lib/nijomart/legacy-api-guard";
 import { verifyRazorpayWebhookSignature } from "@/server/integrations/payments";
 import { confirmUpiPayment } from "@/server/services/checkout";
 
 export async function POST(req: NextRequest) {
+  const legacyBlock = blockLegacyApi();
+  if (legacyBlock) return legacyBlock;
   try {
     const rawBody = await req.text();
     const signature = req.headers.get("x-razorpay-signature");

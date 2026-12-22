@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { blockLegacyApi } from "@/lib/nijomart/legacy-api-guard";
 import { z } from "zod";
 import { isSupabaseConfigured } from "@/server/auth/session";
 import {
@@ -27,6 +28,8 @@ const postSchema = z.discriminatedUnion("action", [
 ]);
 
 export async function GET() {
+  const legacyBlock = blockLegacyApi();
+  if (legacyBlock) return legacyBlock;
   try {
     const [websiteSession, sellerSession] = await Promise.all([
       getWebsiteSession(),
@@ -68,6 +71,8 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
+  const legacyBlock = blockLegacyApi();
+  if (legacyBlock) return legacyBlock;
   try {
     const json = await req.json();
     const parsed = postSchema.parse(json);

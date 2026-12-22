@@ -34,7 +34,7 @@ describe('Migrations and V1/V2 schema integrity (real Postgres)', () => {
     ).toBe('nijomart_test');
   });
 
-  it('applies migrations 1 to 24 and 30 to 40 on a fresh DB, verifies 68 public tables, and passes all SQL test suites', async () => {
+  it('applies migrations 1 to 24 and 30 to 41 on a fresh DB, verifies 68 public tables, and passes all SQL test suites', async () => {
     db = await createScratchDatabase(false);
 
     const firstRun = await runMigrations(db.pool, MIGRATIONS_DIR);
@@ -74,6 +74,7 @@ describe('Migrations and V1/V2 schema integrity (real Postgres)', () => {
       '20261221_000037_driver_offboarding.sql',
       '20261221_000038_statement_cancel_commission_reversal.sql',
       '20261221_000039_recovery_financial_allocation.sql',
+      '20261221_000041_device_session_refresh_hash_index.sql',
     ]);
     expect(firstRun.skipped).toEqual([]);
 
@@ -116,6 +117,7 @@ describe('Migrations and V1/V2 schema integrity (real Postgres)', () => {
       '20261221_000037_driver_offboarding.sql',
       '20261221_000038_statement_cancel_commission_reversal.sql',
       '20261221_000039_recovery_financial_allocation.sql',
+      '20261221_000041_device_session_refresh_hash_index.sql',
     ]);
 
     // 45 V1 tables + email_tokens + 6 from migration 4 + shop_fines + 3 admin tables + 5 account tables + delivery_returns + driver_problem_reports + seller_bill_runs + driver_offboarding_requests + cancelled_driver_payout_lines + two push tables = 68 public domain tables (plus schema_migrations with RLS enabled)
@@ -131,6 +133,11 @@ describe('Migrations and V1/V2 schema integrity (real Postgres)', () => {
       seller_claim_charge(100,100,0)::text AS zero_commission,
       seller_claim_charge(101,100,10) AS invalid`)).rows[0];
     expect(rounding).toEqual({full:'47500',partial:'28500',half:'0',zero_commission:'100',invalid:null});
+
+    const index = await db.pool.query<{ indexdef: string }>(
+      "SELECT indexdef FROM pg_indexes WHERE schemaname='public' AND tablename='device_sessions' AND indexname='device_sessions_refresh_hash_idx'",
+    );
+    expect(index.rows[0]?.indexdef).toMatch(/CREATE INDEX .* ON public\.device_sessions USING btree \(refresh_hash\)/);
 
     // Run V1 fee reference & schema self-tests
     const feeTestSql = await fs.readFile(FEE_TESTS_SQL_PATH, 'utf8');

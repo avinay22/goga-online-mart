@@ -103,6 +103,12 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     },
   });
 
+  // Private/API responses must not be retained by browsers or shared proxies.
+  // Catalogue is also freshness-sensitive; apply the safe default to all API paths.
+  app.addHook('onSend', async (_request, reply) => {
+    reply.header('Cache-Control', 'no-store');
+  });
+
   // 1. Register error handler BEFORE CORS so 401/403/429/500 responses preserve CORS headers.
   app.setErrorHandler((err, request, reply) => {
     if (err instanceof ZodError) {

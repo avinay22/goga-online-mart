@@ -678,17 +678,17 @@ export const routes = [
   [
     "GET",
     "/seller/bills",
-    "AdminBearer"
+    "DeviceBearer"
   ],
   [
     "GET",
     "/seller/bills/next",
-    "AdminBearer"
+    "DeviceBearer"
   ],
   [
     "GET",
     "/seller/bills/{id}",
-    "AdminBearer"
+    "DeviceBearer"
   ],
   [
     "GET",
