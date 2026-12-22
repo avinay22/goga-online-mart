@@ -22,7 +22,7 @@ import { ZodError } from 'zod';
 import { HttpError, UsePasswordLoginError } from './errors.js';
 import { createRequireApprovedDriver } from './middleware/auth.js';
 import { RateLimiter } from './middleware/rate-limit.js';
-import { canonicalClientIp, verifiedBridgeIp } from './middleware/bridge-ip.js';
+import { clientRateLimitBucket, verifiedBridgeIp } from './middleware/bridge-ip.js';
 
 declare module 'fastify' { interface FastifyRequest { rateLimitIp: string } }
 import { registerAuthRoutes } from './routes/auth.js';
@@ -188,7 +188,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
 
   app.decorateRequest('rateLimitIp','');
   app.addHook('onRequest', async (request, reply) => {
-    request.rateLimitIp = verifiedBridgeIp(request,options.bridgeIpSecret,nowFn()) ?? canonicalClientIp(request.ip);
+    request.rateLimitIp = clientRateLimitBucket(verifiedBridgeIp(request,options.bridgeIpSecret,nowFn()) ?? request.ip);
     if (
       request.method === 'OPTIONS' ||
       (options.registerDocumentation && request.routeOptions.url?.startsWith('/docs')) ||
