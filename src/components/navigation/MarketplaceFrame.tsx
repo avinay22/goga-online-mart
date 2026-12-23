@@ -9,7 +9,9 @@ import FloatingCartBar from "@/components/navigation/FloatingCartBar";
 
 export default function MarketplaceFrame({ children }: { children: React.ReactNode }) {
   const path = usePathname();
-  if (path === "/connected" || path.startsWith("/connected/")) return children;
+  // Only the older panels use this frame. The customer website has its own layout in app/(market).
+  const older = ["/admin", "/seller", "/driver", "/login"].some((p) => path === p || path.startsWith(p + "/"));
+  if (!older) return children;
   return (
     <MarketplaceProvider>
       <RoleSwitcherBar />
