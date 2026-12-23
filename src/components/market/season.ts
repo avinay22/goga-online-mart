@@ -9,15 +9,17 @@ export type Season = "winter" | "classic";
 
 export const ACTIVE_SEASON: Season = "winter";
 
-export const SEASONS: Record<Season, { line: string; mist: boolean; themeColor: string }> = {
+export const SEASONS: Record<Season, { line: string; mist: boolean; snow: boolean; themeColor: string }> = {
   winter: {
-    line: "Foggy morning? Stay warm. Your shops will come to you.",
+    line: "Stay warm. Your shops will come to you.",
     mist: true,
+    snow: true,
     themeColor: "#0A4854",
   },
   classic: {
     line: "Walk down the street and step into a shop.",
     mist: false,
+    snow: false,
     themeColor: "#00505A",
   },
 };

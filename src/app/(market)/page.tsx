@@ -1,8 +1,9 @@
 "use client";
 import Link from "next/link";
-import { Art, Mist, Scooter, WinterSky } from "@/components/market/art";
+import { Art, Mist, Scooter, Snow, TownSign, WinterSky } from "@/components/market/art";
 import { LAUNCH_CATEGORIES } from "@/components/market/categories";
 import { loadAisles, loadProducts, loadShops } from "@/components/market/data";
+import { NijorBazar } from "@/components/market/lettering";
 import { ACTIVE_SEASON, SEASONS } from "@/components/market/season";
 import { useLoad, useMarket } from "@/components/market/state";
 import { CardSkeletons, Notice, ProductCard, ShopLink } from "@/components/market/ui";
@@ -24,20 +25,20 @@ export default function HomePage() {
           {season.mist && <WinterSky />}
           <div className="nj-wrap nj-street-copy">
             <h1 id="street">
-              Your market street,
-              <br />
-              now <span className="nj-phone-only">on your phone</span>
-              <span className="nj-wide-only">online</span>
+              <NijorBazar />
+              <span>Gogamukh&apos;s own market</span>
             </h1>
             <p>{season.line}</p>
           </div>
           <div className="nj-shops">
+            <TownSign />
             {shops.value?.shops.map((s) => <ShopLink key={s.shopId} shop={s} aisles={aisles.value} />)}
             {!shops.value && [1, 2, 3, 4, 5].map((n) => <div className="nj-shop-ghost" key={n} />)}
             {shops.value?.shops.length === 0 && <div className="nj-shop-ghost" />}
           </div>
           <div className="nj-road" />
           {season.mist && <Mist />}
+          {season.snow && <Snow />}
         </section>
 
         <div className="nj-wrap">
@@ -105,7 +106,7 @@ export default function HomePage() {
       <footer className="nj-foot">
         <div className="nj-wrap">
           <div>
-            <b>nijomart</b>
+            <b>NijoMart</b>
             Made in Gogamukh, Dhemaji, Assam
           </div>
           <div>

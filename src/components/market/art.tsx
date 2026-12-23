@@ -1,5 +1,5 @@
 /** Original NijoMart drawings. Plain SVG, no outside images. */
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 
 const ART = {
   shoe: (
@@ -184,9 +184,9 @@ export function Shopfront({
         <text
           key={line + i}
           x="75"
-          y={lines.length === 1 ? 33 : 23 + i * 16}
+          y={lines.length === 1 ? 35 : 28 + i * 14}
           textAnchor="middle"
-          fontSize={lines.length === 1 ? 16 : 14}
+          fontSize={lines.length === 1 ? 16 : 13}
           fontWeight="700"
           fill="#FFFFFF"
           className="nj-sign"
@@ -207,6 +207,7 @@ export function Shopfront({
         fill={paint.awning}
       />
       <path d="M30 46h30v30a15 15 0 0 1-30 0zM90 46h30v30a15 15 0 0 1-30 0z" fill="#FFFFFF" />
+      <path className="nj-snowcap" d="M5 14c0-10 9-13 18-11 10-5 22-4 32 0 12-4 26-4 38 0 10-4 22-4 32 0 11-2 20 1 20 11-8 4-16-1-26 1-14 3-26-3-40 0-14 3-26-2-38 1-14 2-24 2-36-2z" fill="#FFFFFF" />
     </svg>
   );
 }
@@ -250,5 +251,51 @@ export function Mist() {
       <i />
       <i />
     </div>
+  );
+}
+
+/* Fixed list, so the server and the browser draw the same flakes. */
+const FLAKES = Array.from({ length: 30 }, (_, i) => ({
+  left: (i * 37 + 11) % 100,
+  size: 3 + ((i * 7) % 4) * 1.3,
+  time: 11 + ((i * 5) % 9),
+  start: (i * 13) % 20,
+  sway: ((i * 17) % 5) * 9 - 18,
+}));
+
+/** A very light snowfall. */
+export function Snow() {
+  return (
+    <div className="nj-snow" aria-hidden="true">
+      {FLAKES.map((f, i) => (
+        <i
+          key={i}
+          style={
+            {
+              left: f.left + "%",
+              top: (i * 29) % 88 + "%",
+              width: f.size,
+              height: f.size,
+              animationDuration: f.time + "s",
+              animationDelay: -f.start + "s",
+              "--sway": f.sway + "px",
+            } as CSSProperties
+          }
+        />
+      ))}
+    </div>
+  );
+}
+
+/** Road sign for the crossroads in the middle of town. */
+export function TownSign() {
+  return (
+    <svg className="nj-townsign" viewBox="0 0 132 176" role="img" aria-label="Gogamukh">
+      <path d="M30 60h7v116h-7zM95 60h7v116h-7z" fill="#5C7378" />
+      <rect x="3" y="34" width="126" height="50" rx="9" fill="#FFFFFF" />
+      <rect x="7" y="38" width="118" height="42" rx="6" fill="#1F6B4A" />
+      <text x="66" y="69" textAnchor="middle" fontSize="22" fontWeight="700" fill="#FFFFFF" className="nj-sign">Gogamukh</text>
+      <path className="nj-snowcap" d="M3 40c0-9 10-11 18-9 8-5 20-4 28 0 12-5 24-4 34 0 10-4 22-3 30 1 9-1 16 1 16 8-10 4-18-2-28 1-14 3-24-3-38 1-14 3-24-3-36 1-10 2-16 1-24-3z" fill="#FFFFFF" />
+    </svg>
   );
 }

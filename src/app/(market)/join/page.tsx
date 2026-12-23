@@ -189,7 +189,7 @@ export default function JoinPage() {
     <main className="nj-main">
       <div className="nj-door-scene">
         {mist && <WinterSky />}
-        <Link className="nj-logo" href="/" aria-label="NijoMart home">nijomart</Link>
+        <Link className="nj-logo" href="/" aria-label="NijoMart home">NijoMart</Link>
         <div className="nj-shops" aria-hidden="true">
           <div className="nj-shop"><Shopfront name="" paint={paint("#3D62C4", "#8FB0FF")} art="book" /></div>
           <div className="nj-shop"><Shopfront name="" paint={paint("#B92C52", "#FF7D9C")} art="shoe" /></div>

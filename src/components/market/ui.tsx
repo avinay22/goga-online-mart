@@ -129,7 +129,8 @@ export function SiteHeader() {
     <header className={"nj-top" + (path === "/" ? "" : " nj-top-wide")}>
       <div className="nj-wrap">
         <Link className="nj-logo" href="/" aria-label="NijoMart home">
-          nijomart
+          NijoMart
+          <small>Gogamukh</small>
         </Link>
         <SearchBox key={path} />
         <PlaceButton />
