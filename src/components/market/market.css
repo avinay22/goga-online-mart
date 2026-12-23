@@ -92,10 +92,12 @@
 .nj-street h1 { font-size: clamp(32px, 5vw, 54px); line-height: 1.03; letter-spacing: -0.5px; color: var(--deep-ink); }
 .nj-street p { margin-top: 8px; color: var(--deep-ink); font-size: 16px; max-width: 34em; }
 .nj-wide-only { display: none; }
-.nj-shops { position: relative; z-index: 2; display: flex; gap: 12px; overflow-x: auto; padding: 20px 16px 0; scrollbar-width: none; scroll-snap-type: x proximity; scroll-padding-left: 16px; overflow-anchor: none; }
+/* Sideways only. Any extra height here makes iPhones bounce the shops off the road. */
+.nj-shops { position: relative; z-index: 2; display: flex; gap: 12px; overflow: auto hidden; overscroll-behavior-x: contain; padding: 20px 16px 0; scrollbar-width: none; scroll-snap-type: x proximity; scroll-padding-left: 16px; overflow-anchor: none; }
 .nj-shops::-webkit-scrollbar { display: none; }
 .nj-shop { position: relative; flex: 0 0 150px; scroll-snap-align: start; transition: transform 0.2s; transform-origin: bottom; }
 .nj-shop svg { display: block; width: 100%; }
+.nj-shop .nj-sr { top: 0; left: 0; }
 .nj-shop:focus-visible { outline-offset: -4px; }
 .nj-closed { position: absolute; left: 50%; bottom: 20px; transform: translateX(-50%); background: var(--ink); color: #fff; border-radius: 10px; font-size: 13px; font-weight: 700; padding: 4px 10px; }
 .nj-road { position: relative; z-index: 2; height: 46px; border-top: 10px solid var(--ground); background: #24474c; display: flex; align-items: center; }
@@ -172,7 +174,7 @@
 .nj-slots { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .nj-slots .nj-chip { border-radius: 16px; min-height: 52px; font-weight: 700; }
 .nj-slots .nj-chip[aria-pressed="true"] { background: var(--butter); border-color: var(--ink); color: var(--ink); }
-.nj-doors { display: flex; gap: 10px; overflow-x: auto; margin-inline: -16px; padding: 4px 16px; scrollbar-width: none; }
+.nj-doors { display: flex; gap: 10px; overflow: auto hidden; overscroll-behavior-x: contain; margin-inline: -16px; padding: 4px 16px; scrollbar-width: none; }
 .nj-door { flex: 0 0 100px; height: 114px; border: 3px solid transparent; border-radius: 20px; font-weight: 700; font-size: 15px; padding: 4px; }
 .nj-door svg { display: block; width: 74px; height: 62px; margin: 0 auto 4px; }
 .nj-door[aria-pressed="true"] { border-color: var(--deep); }
