@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { Art, Awning, paintFor, Shopfront, type ArtName } from "./art";
 import { aisleOf, money, type Aisle, type Product, type Shop } from "./data";
+import { LAUNCH_CATEGORIES } from "./categories";
 import { keepLook, MAX_QTY, useMarket } from "./state";
 
 type IconName = "back" | "search" | "pin" | "clock" | "browse" | "basket" | "you" | "next" | "heart" | "help";
@@ -269,5 +270,46 @@ export function ShopLink({ shop, aisles }: { shop: Shop; aisles?: Aisle[] }) {
       </span>
       {!shop.isOpen && <span className="nj-closed" aria-hidden="true">Closed</span>}
     </Link>
+  );
+}
+
+const FOOT_LINKS = [
+  { title: "Shop", links: LAUNCH_CATEGORIES.map((c) => ({ name: c.name, href: "/browse?category=" + c.slug })) },
+  {
+    title: "Your account",
+    links: [
+      { name: "My orders", href: "/orders" },
+      { name: "Saved products", href: "/saved" },
+      { name: "My address", href: "/address" },
+      { name: "Help", href: "/help" },
+    ],
+  },
+];
+const WHATSAPP = (process.env.NEXT_PUBLIC_NIJOMART_WHATSAPP ?? "").replace(/\D/g, "");
+
+export function SiteFooter() {
+  return (
+    <footer className="nj-foot">
+      <div className="nj-wrap nj-foot-cols">
+        <div className="nj-foot-brand">
+          <b>NijoMart</b>
+          <p>Gogamukh&apos;s own shops, brought to your door.</p>
+          <p className="nj-foot-place"><Icon name="pin" />Gogamukh, Dhemaji, Assam 787034</p>
+          {WHATSAPP && <a href={"https://wa.me/" + WHATSAPP}>Message us on WhatsApp</a>}
+        </div>
+        {FOOT_LINKS.map((group) => (
+          <nav key={group.title} aria-label={group.title}>
+            <h2>{group.title}</h2>
+            {group.links.map((l) => <Link key={l.href} href={l.href}>{l.name}</Link>)}
+          </nav>
+        ))}
+        <nav className="nj-foot-join" aria-label="Work with us">
+          <h2>Work with us</h2>
+          <Link href="/seller/login"><Icon name="basket" /><span><strong>Sell on NijoMart</strong>For shop owners</span><Icon name="next" /></Link>
+          <Link href="/driver/onboarding"><Icon name="pin" /><span><strong>Deliver with us</strong>For delivery partners</span><Icon name="next" /></Link>
+        </nav>
+      </div>
+      <p className="nj-wrap nj-foot-end">© 2026 NijoMart. Made in Gogamukh.</p>
+    </footer>
   );
 }

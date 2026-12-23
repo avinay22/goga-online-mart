@@ -5,7 +5,7 @@ import { Art } from "@/components/market/art";
 import { LAUNCH_CATEGORIES } from "@/components/market/categories";
 import { loadAisles, loadProducts, type Sort } from "@/components/market/data";
 import { useLoad, useMarket } from "@/components/market/state";
-import { CardSkeletons, Empty, Notice, PageHead, ProductCard, SearchBox } from "@/components/market/ui";
+import { CardSkeletons, Empty, Notice, PageHead, ProductCard, SearchBox, SiteFooter } from "@/components/market/ui";
 
 const SORTS: { value: Sort; label: string }[] = [
   { value: "relevance", label: "For you" },
@@ -103,6 +103,7 @@ function Browse() {
           )}
         </div>
       </main>
+      <SiteFooter />
     </>
   );
 }

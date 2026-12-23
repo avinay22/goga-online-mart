@@ -309,10 +309,22 @@
 .nj-bubble::after { content: ""; position: absolute; right: 26px; bottom: -16px; border: 18px solid transparent; border-top-color: #fff; border-bottom: 0; border-right: 0; }
 .nj-bubble strong { display: block; font-family: var(--head); font-weight: 800; font-size: 42px; letter-spacing: 2px; line-height: 1.1; color: var(--ink); }
 
-.nj-foot { background: var(--deep-ink); color: #d6e6ea; padding-block: 28px calc(110px + env(safe-area-inset-bottom, 0px)); font-size: 15px; }
-.nj-foot .nj-wrap { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px 40px; }
-.nj-foot b { font-family: var(--head); font-size: 22px; color: #fff; display: block; }
-.nj-foot a { display: inline-block; padding: 10px 0; margin-right: 22px; font-weight: 600; color: #fff; }
+/* The footer hangs from a shop awning, like the shops on Home. */
+.nj-foot { position: relative; background: var(--deep-ink); color: #d6e6ea; padding-block: 62px calc(104px + env(safe-area-inset-bottom, 0px)); font-size: 15px; }
+.nj-foot::before { content: ""; position: absolute; inset: 0 0 auto; height: 30px; background: radial-gradient(circle at 20px 10px, var(--butter) 19.5px, transparent 20px) 0 0 / 80px 30px repeat-x, radial-gradient(circle at 60px 10px, #fff 19.5px, transparent 20px) 0 0 / 80px 30px repeat-x, linear-gradient(90deg, var(--butter) 50%, #fff 50%) 0 0 / 80px 10px repeat-x; }
+.nj-foot-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 28px 20px; }
+.nj-foot-brand, .nj-foot-join { grid-column: 1 / -1; }
+.nj-foot b { font-family: var(--head); font-weight: 800; font-size: 30px; line-height: 1; letter-spacing: -0.5px; color: #fff; display: block; margin-bottom: 8px; }
+.nj-foot h2 { font-size: 18px; color: var(--butter); margin-bottom: 4px; }
+.nj-foot a { display: block; padding: 10px 0; color: #fff; }
+.nj-foot a:hover { text-decoration: underline; }
+.nj-foot-place { display: flex; align-items: center; gap: 7px; margin-top: 10px !important; }
+.nj-foot-place .nj-icon { width: 19px; height: 19px; color: var(--butter); flex: none; }
+.nj-foot .nj-foot-join a { display: flex; align-items: center; gap: 12px; padding: 12px 14px; margin-top: 8px; border-radius: 16px; background: var(--deep-2); }
+.nj-foot-join a span { flex: 1; font-size: 14px; }
+.nj-foot-join strong { display: block; font-size: 16px; }
+.nj-foot-join .nj-icon { width: 22px; height: 22px; flex: none; }
+.nj-foot-end { margin-top: 28px !important; font-size: 14px; }
 .nj-main:has(+ .nj-foot) { padding-bottom: 0; }
 
 @media (max-width: 899px) {
@@ -366,7 +378,9 @@
   .nj-title h1, .nj-title .nj-price b { font-size: 40px; }
   .nj-basket { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); align-items: start; gap: 48px; }
   .nj-parcel h2 { font-size: 19px; }
-  .nj-foot { padding-bottom: 32px; }
+  .nj-foot { padding-block: 76px 30px; }
+  .nj-foot-cols { grid-template-columns: 1.3fr 1fr 0.9fr 1.3fr; gap: 40px; }
+  .nj-foot-brand, .nj-foot-join { grid-column: auto; }
   .nj-address { display: grid; grid-template-columns: 1.2fr 1fr; }
   .nj-map { height: auto; min-height: calc(100vh - 80px); }
   .nj-sheet { margin: 0; border-radius: 0; }

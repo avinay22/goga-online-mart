@@ -6,7 +6,7 @@ import { loadAisles, loadProducts, loadShops } from "@/components/market/data";
 import { NijorBazar } from "@/components/market/lettering";
 import { ACTIVE_SEASON, SEASONS } from "@/components/market/season";
 import { useLoad, useMarket } from "@/components/market/state";
-import { CardSkeletons, Notice, ProductCard, ShopLink } from "@/components/market/ui";
+import { CardSkeletons, Notice, ProductCard, ShopLink, SiteFooter } from "@/components/market/ui";
 
 const season = SEASONS[ACTIVE_SEASON];
 
@@ -103,18 +103,7 @@ export default function HomePage() {
           </div>
         </Link>
       </main>
-      <footer className="nj-foot">
-        <div className="nj-wrap">
-          <div>
-            <b>NijoMart</b>
-            Made in Gogamukh, Dhemaji, Assam
-          </div>
-          <div>
-            <Link href="/orders">My orders</Link>
-            <Link href="/help">Help</Link>
-          </div>
-        </div>
-      </footer>
+      <SiteFooter />
     </>
   );
 }
