@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
-import { Mist, paintFor, Scooter, Shopfront, WinterSky } from "@/components/market/art";
+import { DuskSky, paintFor, Scooter, Shopfront } from "@/components/market/art";
 import { clock, money, type Order } from "@/components/market/data";
 import { orderTime, orderTitle, REFUND_STATUS, SHOP_STATUS, stepsDone } from "@/components/market/orders";
 import { photoForClaim } from "@/components/market/photo";
@@ -277,13 +277,13 @@ export default function OrderPage() {
   const done = stepsDone(o);
   const waiting = o.status === "pending_payment";
   const cancelled = o.status === "cancelled";
-  const mist = SEASONS[ACTIVE_SEASON].mist;
+  const dusk = SEASONS[ACTIVE_SEASON].dusk;
   const paint = paintFor(o.shops[0]?.name ?? id);
   const canCancel = waiting || (o.status === "placed" && !["picked_up", "on_the_way", "delivered", "failed"].includes(o.delivery ?? ""));
   return (
     <main className="nj-main">
       <div className="nj-scene" style={{ "--way": waiting || cancelled ? 0.12 : [0.12, 0.14, 0.24, 0.62, 0.62, 0.7][done] } as CSSProperties}>
-        {mist && <WinterSky />}
+        {dusk && <DuskSky />}
         <div className="nj-wrap nj-scene-top">
           <div className="nj-head-row">
             <Link className="nj-round" href="/orders" aria-label="Back to my orders"><Icon name="back" /></Link>
@@ -302,7 +302,6 @@ export default function OrderPage() {
           </svg>
           <Scooter className="nj-scoot" />
         </div>
-        {mist && <Mist />}
       </div>
       <div className="nj-wrap nj-narrow nj-section nj-stack" style={{ paddingTop: 20, gap: 20 }}>
         <Notice text={load.error} retry={refresh} />

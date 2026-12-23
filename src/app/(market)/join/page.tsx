@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState, type FormEvent } from "react";
-import { Mist, Shopfront, WinterSky } from "@/components/market/art";
+import { DuskSky, Shopfront } from "@/components/market/art";
 import { ACTIVE_SEASON, SEASONS } from "@/components/market/season";
 import { safeNext, useAction, useMarket } from "@/components/market/state";
 import { Notice } from "@/components/market/ui";
@@ -184,11 +184,11 @@ function JoinForm() {
 
 const paint = (wall: string, awning: string) => ({ wall, awning, pale: "#FFFFFF" });
 export default function JoinPage() {
-  const mist = SEASONS[ACTIVE_SEASON].mist;
+  const dusk = SEASONS[ACTIVE_SEASON].dusk;
   return (
     <main className="nj-main">
       <div className="nj-door-scene">
-        {mist && <WinterSky />}
+        {dusk && <DuskSky />}
         <Link className="nj-logo" href="/" aria-label="NijoMart home">NijoMart</Link>
         <div className="nj-shops" aria-hidden="true">
           <div className="nj-shop"><Shopfront name="" paint={paint("#3D62C4", "#8FB0FF")} art="book" /></div>
@@ -196,7 +196,6 @@ export default function JoinPage() {
           <div className="nj-shop"><Shopfront name="" paint={paint("#B5501A", "#FFB07A")} art="bear" /></div>
         </div>
         <div className="nj-road" />
-        {mist && <Mist />}
       </div>
       <div className="nj-wrap nj-narrow nj-join">
         <Suspense>

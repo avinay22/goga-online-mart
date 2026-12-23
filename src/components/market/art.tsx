@@ -132,7 +132,7 @@ export function Awning({
 }
 
 export type ShopPaint = { wall: string; awning: string; pale: string };
-const PAINTS: ShopPaint[] = [
+export const PAINTS: ShopPaint[] = [
   { wall: "#B92C52", awning: "#FF7D9C", pale: "#FFE1E9" },
   { wall: "#00505A", awning: "#FFC94D", pale: "#FFF1CC" },
   { wall: "#3D62C4", awning: "#8FB0FF", pale: "#E6EEFF" },
@@ -177,40 +177,57 @@ export function Shopfront({
   open?: boolean;
 }) {
   const lines = signLines(name);
+  const roof = ROOFS[(name.length + (name.charCodeAt(0) || 0)) % ROOFS.length];
   return (
-    <svg viewBox="0 0 150 196" aria-hidden="true" focusable="false">
-      <path d="M8 14a8 8 0 0 1 8-8h118a8 8 0 0 1 8 8v182H8z" fill={paint.wall} />
+    <svg viewBox="0 -30 150 226" aria-hidden="true" focusable="false">
+      <path d={roof + "V196H8z"} fill={paint.wall} />
+      <path d={roof + "V54H8z"} fill="#FFFFFF" opacity="0.1" />
+      {name && <rect x="13" y="15" width="124" height="31" rx="6" fill="#FFF6DF" />}
       {lines.map((line, i) => (
         <text
           key={line + i}
           x="75"
-          y={lines.length === 1 ? 35 : 28 + i * 14}
+          y={lines.length === 1 ? 36 : 28 + i * 13}
           textAnchor="middle"
-          fontSize={lines.length === 1 ? 16 : 13}
+          fontSize={lines.length === 1 ? 16 : 12.5}
           fontWeight="700"
-          fill="#FFFFFF"
+          fill={paint.wall}
           className="nj-sign"
         >
           {line}
         </text>
       ))}
-      <path d="M18 66h76v92H18z" fill="#FFFFFF" />
-      <path d="M18 66h76v24H18z" fill="#D8EFED" />
-      <svg x="20" y="92" width="72" height="62" viewBox="0 0 120 100">
+      <path d="M16 66h80v94H16z" fill="#00363D" opacity="0.35" />
+      <path d="M20 66h72v90H20z" fill={open ? "#FFF0BF" : "#C5D4D6"} />
+      {open && <path d="M34 66h44l14 60v30H20v-30z" fill="#FFFFFF" opacity="0.7" />}
+      <svg x="20" y="88" width="72" height="60" viewBox="0 0 120 100">
         {ART[art]}
       </svg>
+      <path d="M20 148h72v8H20z" fill={paint.awning} />
       <path d="M102 66h32v130h-32z" fill="#00363D" />
-      <path d="M107 80h22v58h-22z" fill={open ? "#FFE39A" : "#33565B"} />
-      <circle cx="108" cy="150" r="3" fill="#FFC94D" />
+      <path d="M107 80h22v62h-22z" fill={open ? "#FFD36B" : "#33565B"} />
+      <path d="M118 80v62M107 111h22" stroke="#00363D" strokeWidth="2.5" />
+      <circle cx="108" cy="156" r="3" fill="#FFC94D" />
+      <path d="M16 168h80v28H16z" fill="#00363D" opacity="0.22" />
+      <path d="M26 182h22l-3 14H29z" fill="#D9734A" />
+      <path d="M37 183c-14-2-14-13-8-15 1 5 5 7 8 8-3-8 0-13 3-14 2 5 1 10 0 14 3-3 7-4 9-2 0 6-6 9-12 9z" fill="#4FA477" />
+      <path d="M0 46h150v7H0z" fill="#00363D" opacity="0.25" />
       <path
         d="M0 46h30v30a15 15 0 0 1-30 0zM60 46h30v30a15 15 0 0 1-30 0zM120 46h30v30a15 15 0 0 1-30 0z"
         fill={paint.awning}
       />
       <path d="M30 46h30v30a15 15 0 0 1-30 0zM90 46h30v30a15 15 0 0 1-30 0z" fill="#FFFFFF" />
-      <path className="nj-snowcap" d="M5 14c0-10 9-13 18-11 10-5 22-4 32 0 12-4 26-4 38 0 10-4 22-4 32 0 11-2 20 1 20 11-8 4-16-1-26 1-14 3-26-3-40 0-14 3-26-2-38 1-14 2-24 2-36-2z" fill="#FFFFFF" />
+      <path className="nj-snowcap" d={roof} fill="none" stroke="#FFFFFF" strokeWidth="9" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
 }
+
+/* Three roof shapes, so the street does not look copied and pasted. */
+const ROOFS = [
+  "M8 8h22c14-32 76-32 90 0h22",
+  "M8 8L75-22 142 8",
+  "M8 8h26v-20h82v20h26",
+];
 
 export function Scooter({ className }: { className?: string }) {
   return (
@@ -227,30 +244,71 @@ export function Scooter({ className }: { className?: string }) {
   );
 }
 
-/** Low winter sun and the blue foothills north of Gogamukh, behind the street. */
-export function WinterSky() {
+/** A betel nut palm, the tree in almost every yard in Assam. */
+function Palm({ x, y, size = 1 }: { x: number; y: number; size?: number }) {
   return (
-    <svg
-      className="nj-hills"
-      viewBox="0 0 1200 220"
-      preserveAspectRatio="xMidYMax slice"
-      aria-hidden="true"
-      focusable="false"
-    >
-      <circle cx="930" cy="62" r="78" fill="#FFF3D6" opacity="0.55" />
-      <circle cx="930" cy="62" r="44" fill="#FFE6AE" />
-      <path d="M0 150C90 96 170 82 262 120c70-58 150-76 236-28 66-44 150-50 226 2 78-46 168-48 246 4 76-34 158-30 230 10v112H0z" fill="#B3D0DE" />
-      <path d="M0 184c110-46 214-50 330-14 96-44 206-46 306-6 104-38 214-36 318 4 84-24 166-22 246 4v48H0z" fill="#9CC2D1" />
+    <g transform={`translate(${x} ${y}) scale(${size})`}>
+      <path d="M-3 0C-1-50-2-90 2-128h4C4-90 5-50 5 0z" />
+      <path d="M4-126C-10-146-30-146-44-126c16-6 30-6 48 0zM4-126c14-20 34-20 48 0-16-6-30-6-48 0zM4-126C-12-136-32-128-38-104c12-14 24-20 42-22zM4-126c16-10 36-2 42 22-12-14-24-20-42-22zM4-126C-2-146-14-158-28-156c14 6 22 16 32 30zM4-126c6-20 18-32 32-30-14 6-22 16-32 30z" />
+    </g>
+  );
+}
+
+/** The last sun behind the foothills, with palms and village roofs in front. */
+export function DuskSky() {
+  return (
+    <svg className="nj-dusk" viewBox="0 0 1200 320" preserveAspectRatio="xMidYMax slice" aria-hidden="true" focusable="false">
+      <defs>
+        <radialGradient id="nj-glow">
+          <stop offset="0" stopColor="#FFE2A0" stopOpacity="0.95" />
+          <stop offset="0.45" stopColor="#FFC98A" stopOpacity="0.45" />
+          <stop offset="1" stopColor="#FFC98A" stopOpacity="0" />
+        </radialGradient>
+      </defs>
+      <circle cx="640" cy="176" r="190" fill="url(#nj-glow)" />
+      <circle cx="640" cy="176" r="62" fill="#FFF3CF" />
+      <path d="M0 214c80-10 130-62 214-62 92 0 128 50 214 46 80-4 122-44 204-44 88 0 128 50 216 48 78-2 118-54 200-54 70 0 104 36 152 44v128H0z" fill="#C9826F" />
+      <path d="M0 246c120-2 170-44 280-40 116 4 172 40 292 36 112-4 168-38 286-36 122 2 208 40 342 32v82H0z" fill="#6E6E78" />
+      <path d="M0 274c160-22 290-18 440-6 180 14 330-14 500-10 100 2 180 10 260 12v50H0z" fill="#24505E" />
+      <g fill="#1B4350">
+        <Palm x={96} y={324} size={1.15} />
+        <Palm x={142} y={324} size={0.85} />
+        <Palm x={468} y={324} size={1} />
+        <Palm x={760} y={324} size={1.2} />
+        <Palm x={806} y={324} size={0.9} />
+        <Palm x={1106} y={324} size={1.1} />
+        <path d="M232 300v-34l-14 2 48-34 48 34-14-2v34zM884 300v-30l-12 2 42-30 42 30-12-2v30z" />
+      </g>
+      <path d="M256 276h18v16h-18zM906 278h16v14h-16z" fill="#FFD36B" />
     </svg>
   );
 }
 
-export function Mist() {
+const BULBS = ["#FFD36B", "#FF7D9C", "#FFF6DF", "#8FE0C2"];
+
+/** Bazaar lights hung over the street. */
+export function StreetLights() {
   return (
-    <div className="nj-mist" aria-hidden="true">
-      <i />
-      <i />
-    </div>
+    <svg className="nj-lights" height="58" width="100%" aria-hidden="true" focusable="false">
+      <defs>
+        <pattern id="nj-lights" width="240" height="58" patternUnits="userSpaceOnUse">
+          <path d="M0 6Q120 54 240 6" fill="none" stroke="#0A333D" strokeWidth="2" />
+          {[20, 60, 100, 140, 180, 220].map((x, i) => {
+            const t = x / 240;
+            const y = 6 + 96 * t * (1 - t);
+            const color = BULBS[i % BULBS.length];
+            return (
+              <g key={x}>
+                <circle cx={x} cy={y + 9} r="12" fill={color} opacity="0.28" />
+                <path d={`M${x - 2.5} ${y}h5v5h-5z`} fill="#0A333D" />
+                <circle cx={x} cy={y + 9} r="5.5" fill={color} />
+              </g>
+            );
+          })}
+        </pattern>
+      </defs>
+      <rect width="100%" height="58" fill="url(#nj-lights)" />
+    </svg>
   );
 }
 
@@ -290,12 +348,13 @@ export function Snow() {
 /** Road sign for the crossroads in the middle of town. */
 export function TownSign() {
   return (
-    <svg className="nj-townsign" viewBox="0 0 132 176" role="img" aria-label="Gogamukh">
-      <path d="M30 60h7v116h-7zM95 60h7v116h-7z" fill="#5C7378" />
-      <rect x="3" y="34" width="126" height="50" rx="9" fill="#FFFFFF" />
-      <rect x="7" y="38" width="118" height="42" rx="6" fill="#1F6B4A" />
-      <text x="66" y="69" textAnchor="middle" fontSize="22" fontWeight="700" fill="#FFFFFF" className="nj-sign">Gogamukh</text>
-      <path className="nj-snowcap" d="M3 40c0-9 10-11 18-9 8-5 20-4 28 0 12-5 24-4 34 0 10-4 22-3 30 1 9-1 16 1 16 8-10 4-18-2-28 1-14 3-24-3-38 1-14 3-24-3-36 1-10 2-16 1-24-3z" fill="#FFFFFF" />
+    <svg className="nj-townsign" viewBox="0 0 132 138" role="img" aria-label="Gogamukh">
+      <path d="M28 60h9v78h-9zM95 60h9v78h-9z" fill="#0A333D" />
+      <rect x="3" y="20" width="126" height="56" rx="11" fill="#FFF6DF" />
+      <rect x="8" y="25" width="116" height="46" rx="7" fill="#1F6B4A" />
+      <text x="66" y="55" textAnchor="middle" fontSize="22" fontWeight="700" fill="#FFFFFF" className="nj-sign">Gogamukh</text>
+      <path className="nj-snowcap" d="M12 19h108" fill="none" stroke="#FFFFFF" strokeWidth="9" strokeLinecap="round" />
+      <path className="nj-snowcap" d="M12 138c2-12 16-15 24-8 8-8 24-4 26 8zM78 138c4-10 18-12 26-6 8-4 18-2 20 6z" fill="#FFFFFF" />
     </svg>
   );
 }

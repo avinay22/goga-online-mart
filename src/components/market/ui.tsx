@@ -173,7 +173,7 @@ export function Stepper({ id, name, max = MAX_QTY }: { id: string; name: string;
   );
 }
 
-export function ProductPhoto({ product, aisles }: { product: Pick<Product, "imageUrl" | "category">; aisles?: Aisle[] }) {
+export function ProductPhoto({ product, aisles }: { product: Pick<Product, "imageUrl" | "category" | "name">; aisles?: Aisle[] }) {
   const [broken, setBroken] = useState(false);
   if (product.imageUrl?.startsWith("https://") && !broken)
     return (
@@ -187,7 +187,14 @@ export function ProductPhoto({ product, aisles }: { product: Pick<Product, "imag
         onError={() => setBroken(true)}
       />
     );
-  return <Art name={aisleOf(aisles, product.category.categoryId)?.art ?? "gift"} />;
+  return <Art name={artFor(product, aisles)} />;
+}
+
+const CLOTHES = /shirt|kurta|shawl|saree|jacket|sweater|hoodie|mekhela|chador|dress|gamosa/i;
+/** The drawing shown until a shop adds a real photo. */
+function artFor(p: Pick<Product, "category" | "name">, aisles?: Aisle[]): ArtName {
+  const art = aisleOf(aisles, p.category.categoryId)?.art ?? "gift";
+  return art === "shoe" && CLOTHES.test(p.name) ? "shirt" : art;
 }
 
 /** Put one in the basket and remember its picture for the basket page. */
@@ -195,7 +202,7 @@ export function useAdd() {
   const { setQty } = useMarket();
   return (p: Product, aisles?: Aisle[]) => {
     const aisle = aisleOf(aisles, p.category.categoryId);
-    keepLook(p.productId, { image: p.imageUrl, art: aisle?.art ?? "gift", tint: aisle?.tint ?? "#DDF5F3" });
+    keepLook(p.productId, { image: p.imageUrl, art: artFor(p, aisles), tint: aisle?.tint ?? "#DDF5F3" });
     setQty(p.productId, 1);
   };
 }

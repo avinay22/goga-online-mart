@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { Art, Mist, Scooter, Snow, TownSign, WinterSky } from "@/components/market/art";
+import { Art, DuskSky, PAINTS, Scooter, Shopfront, Snow, StreetLights, TownSign } from "@/components/market/art";
 import { LAUNCH_CATEGORIES } from "@/components/market/categories";
 import { loadAisles, loadProducts, loadShops } from "@/components/market/data";
 import { NijorBazar } from "@/components/market/lettering";
@@ -9,6 +9,9 @@ import { useLoad, useMarket } from "@/components/market/state";
 import { CardSkeletons, Notice, ProductCard, ShopLink, SiteFooter } from "@/components/market/ui";
 
 const season = SEASONS[ACTIVE_SEASON];
+
+/** Neighbouring category shops never share a colour. */
+const STREET_PAINT = [0, 1, 3, 2, 5];
 
 export default function HomePage() {
   const { place, ready } = useMarket();
@@ -22,7 +25,7 @@ export default function HomePage() {
     <>
       <main className="nj-main">
         <section className="nj-street" aria-labelledby="street">
-          {season.mist && <WinterSky />}
+          {season.dusk && <DuskSky />}
           <div className="nj-wrap nj-street-copy">
             <h1 id="street">
               <NijorBazar />
@@ -30,30 +33,26 @@ export default function HomePage() {
             </h1>
             <p>{season.line}</p>
           </div>
+          {season.dusk && <StreetLights />}
           <div className="nj-shops">
             <TownSign />
             {shops.value?.shops.map((s) => <ShopLink key={s.shopId} shop={s} aisles={aisles.value} />)}
-            {!shops.value && [1, 2, 3, 4, 5].map((n) => <div className="nj-shop-ghost" key={n} />)}
-            {shops.value?.shops.length === 0 && <div className="nj-shop-ghost" />}
+            {/* The street is never empty: until real shops arrive, each category keeps a shop here. */}
+            {!shops.value?.shops.length &&
+              LAUNCH_CATEGORIES.map((c, i) => (
+                <Link className="nj-shop" key={c.slug} href={"/browse?category=" + c.slug}>
+                  <Shopfront name={c.short} paint={PAINTS[STREET_PAINT[i]]} art={c.art} />
+                  <span className="nj-sr">{c.name}</span>
+                </Link>
+              ))}
           </div>
-          <div className="nj-road" />
-          {season.mist && <Mist />}
+          <div className="nj-road">
+            <Scooter />
+          </div>
           {season.snow && <Snow />}
         </section>
 
         <div className="nj-wrap">
-          {(shops.error || products.error) && (
-            <div className="nj-section">
-              <Notice
-                text="We could not reach the shops just now. Please try again in a minute."
-                retry={() => {
-                  aisles.refresh();
-                  shops.refresh();
-                  products.refresh();
-                }}
-              />
-            </div>
-          )}
           {shops.value?.inside === false && (
             <div className="nj-section">
               <Notice text="Your address is outside our delivery area. You can look around, or change your address." />
@@ -72,6 +71,18 @@ export default function HomePage() {
             </div>
           </section>
 
+          {(shops.error || products.error) && (
+            <div className="nj-section nj-calm">
+              <Notice
+                text="We could not reach the shops just now. Please try again in a minute."
+                retry={() => {
+                  aisles.refresh();
+                  shops.refresh();
+                  products.refresh();
+                }}
+              />
+            </div>
+          )}
           {!products.error && (
             <section className="nj-section">
               <div className="nj-section-head">

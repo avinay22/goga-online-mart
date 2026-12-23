@@ -91,19 +91,13 @@
 .nj-street-copy { position: relative; z-index: 5; padding-top: 22px; }
 .nj-street h1 { font-size: clamp(32px, 5vw, 54px); line-height: 1.03; letter-spacing: -0.5px; color: var(--deep-ink); }
 .nj-street p { margin-top: 8px; color: var(--deep-ink); font-size: 16px; max-width: 34em; }
-.nj-hills { position: absolute; left: 0; right: 0; bottom: 40px; width: 100%; height: 72%; overflow: visible; }
 .nj-wide-only { display: none; }
-.nj-mist { position: absolute; inset: auto 0 34px; height: 96px; z-index: 3; pointer-events: none; overflow: hidden; }
-.nj-mist i { position: absolute; left: -20%; width: 140%; height: 62px; bottom: 0; border-radius: 50%; background: radial-gradient(closest-side, rgb(255 255 255 / 0.62), rgb(255 255 255 / 0)); animation: nj-drift 26s ease-in-out infinite alternate; }
-.nj-mist i + i { bottom: 26px; left: -45%; height: 50px; animation-duration: 38s; animation-direction: alternate-reverse; }
-@keyframes nj-drift { from { transform: translateX(-6%); } to { transform: translateX(14%); } }
 .nj-shops { position: relative; z-index: 2; display: flex; gap: 12px; overflow-x: auto; padding: 20px 16px 0; scrollbar-width: none; scroll-snap-type: x proximity; scroll-padding-left: 16px; overflow-anchor: none; }
 .nj-shops::-webkit-scrollbar { display: none; }
 .nj-shop { position: relative; flex: 0 0 150px; scroll-snap-align: start; transition: transform 0.2s; transform-origin: bottom; }
 .nj-shop svg { display: block; width: 100%; }
 .nj-shop:focus-visible { outline-offset: -4px; }
 .nj-closed { position: absolute; left: 50%; bottom: 20px; transform: translateX(-50%); background: var(--ink); color: #fff; border-radius: 10px; font-size: 13px; font-weight: 700; padding: 4px 10px; }
-.nj-shop-ghost { flex: 0 0 150px; height: 196px; border-radius: 10px 10px 0 0; background: rgb(255 255 255 / 0.55); }
 .nj-road { position: relative; z-index: 2; height: 46px; border-top: 10px solid var(--ground); background: #24474c; display: flex; align-items: center; }
 .nj-road::after { content: ""; height: 3px; width: 100%; background: repeating-linear-gradient(90deg, transparent 0 12px, var(--butter) 12px 46px, transparent 46px 64px); }
 
@@ -115,6 +109,23 @@
 .nj-nijor-face { fill: var(--deep-ink); }
 .nj-nijor-side { fill: var(--butter); }
 .nj-street h1 > span { display: block; font-size: 25px; line-height: 1.15; margin-top: 6px; }
+.nj-dusk { position: absolute; left: 0; bottom: 44px; width: 100%; height: 320px; overflow: visible; }
+.nj-lights { position: relative; z-index: 3; display: block; margin-top: 14px; margin-bottom: -26px; pointer-events: none; }
+.nj-road svg { position: absolute; z-index: 3; bottom: 9px; left: 0; width: 82px; animation: nj-deliver 22s linear infinite; }
+@keyframes nj-deliver { from { transform: translateX(-100px); } to { transform: translateX(calc(100vw + 20px)); } }
+@media (prefers-reduced-motion: reduce) { .nj-road svg { animation: none !important; left: 56%; } }
+/* Winter street: dusk, when the bazaar lights come on. */
+.nj[data-season="winter"] .nj-street { background: linear-gradient(var(--deep) 0, #14606f 34%, #2f7480 50%, #a9947f 68%, #f0a878 82%, #ffcf96); }
+.nj[data-season="winter"] .nj-street :is(h1, p) { color: #fff; }
+.nj[data-season="winter"] .nj-nijor-face { fill: #fff6df; }
+.nj[data-season="winter"] .nj-nijor-side { fill: #e8436c; }
+.nj[data-season="winter"] .nj-road { background: #17343d; }
+.nj[data-season="winter"] .nj-snow i { box-shadow: 0 0 6px rgb(255 255 255 / 0.5); }
+.nj[data-season="winter"] .nj-scene, .nj[data-season="winter"] .nj-door-scene { background: linear-gradient(var(--deep), #2f7480 48%, #f0a878 86%, #ffcf96); }
+.nj[data-season="winter"] .nj-door-scene .nj-logo { color: #fff6df; }
+.nj[data-season="winter"] .nj-scene :is(h1, .nj-scene-top) { color: #fff; }
+:is(.nj-scene, .nj-door-scene) .nj-dusk { height: 230px; bottom: 34px; }
+.nj-calm .nj-notice { background: var(--mint); color: var(--deep-ink); }
 .nj-snowcap { display: none; }
 .nj[data-season="winter"] .nj-snowcap { display: inline; }
 .nj-townsign { flex: 0 0 112px; align-self: flex-end; display: block; width: 112px; scroll-snap-align: start; }
@@ -124,7 +135,9 @@
 .nj-aisles { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; }
 .nj-aisle { grid-column: span 2; position: relative; overflow: hidden; height: 128px; border-radius: 20px; padding: 13px; font-family: var(--head); font-weight: 600; font-size: 17px; line-height: 1.1; color: var(--ink); }
 .nj-aisle:nth-child(-n + 2) { grid-column: span 3; font-size: 19px; }
-.nj-aisle svg { position: absolute; right: 2px; bottom: -6px; width: 96px; height: 80px; transition: transform 0.25s; }
+.nj-aisle { isolation: isolate; }
+.nj-aisle::before { content: ""; z-index: -1; position: absolute; right: -26px; bottom: -44px; width: 150px; height: 150px; border-radius: 50%; background: rgb(255 255 255 / 0.5); }
+.nj-aisle svg { position: absolute; right: 2px; bottom: -4px; width: 104px; height: 87px; transition: transform 0.25s; }
 
 /* Products */
 .nj-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px 12px; }
@@ -265,12 +278,11 @@
 .nj-scene { position: relative; overflow: hidden; background: linear-gradient(var(--sky-1), var(--sky-2) 82%); }
 .nj-scene h1 { font-size: 38px; line-height: 1; color: var(--deep-ink); }
 .nj-scene-top { position: relative; z-index: 2; padding-top: 14px; display: flex; flex-direction: column; gap: 8px; color: var(--deep-ink); }
-.nj-scene-road { position: relative; height: 150px; }
+.nj-scene-road { position: relative; height: 176px; }
 .nj-scene-road > svg { position: absolute; bottom: 32px; }
 .nj-scene-shop { position: absolute; bottom: 32px; left: 0; width: 88px; }
 .nj-scene-shop svg { display: block; }
 .nj-scene-home { right: 10px; width: 112px; }
-.nj-scene .nj-hills { bottom: 32px; height: 66%; }
 .nj-scene-road::after { content: ""; position: absolute; inset: auto 0 0; height: 40px; border-top: 7px solid var(--ground); background: linear-gradient(var(--butter), var(--butter)) 0 60% / 64px 3px repeat-x, #24474c; background: repeating-linear-gradient(90deg, transparent 0 10px, var(--butter) 10px 44px, transparent 44px 64px) 0 18px / 100% 3px no-repeat, #24474c; }
 .nj-scene-road > .nj-scoot { z-index: 2; width: 92px; bottom: 16px; left: calc(var(--way) * (100% - 92px)); transition: left 1.2s ease; }
 .nj-code { background: var(--butter); color: var(--ink); border-radius: 22px; padding: 16px 18px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
@@ -325,7 +337,8 @@
 .nj-foot-join strong { display: block; font-size: 16px; }
 .nj-foot-join .nj-icon { width: 22px; height: 22px; flex: none; }
 .nj-foot-end { margin-top: 28px !important; font-size: 14px; }
-.nj-main:has(+ .nj-foot) { padding-bottom: 0; }
+.nj-main:has(+ .nj-foot) { padding-bottom: 40px; }
+.nj-main:has(> .nj-banner:last-child) { padding-bottom: 0 !important; }
 
 @media (max-width: 899px) {
   .nj-top-wide { background: transparent; }
@@ -354,17 +367,18 @@
   .nj-street-copy { padding-top: 40px; }
   .nj-street p { font-size: 18px; }
   .nj-shops { max-width: 1200px; margin-inline: auto; padding: 28px 24px 0; gap: 22px; }
-  .nj-shop, .nj-shop-ghost { flex: 0 0 184px; }
-  .nj-shop-ghost { height: 240px; }
-  .nj-shops { gap: 16px; }
+  .nj-shop,     .nj-shops { gap: 16px; }
   .nj-townsign { flex-basis: 150px; width: 150px; }
-  .nj-nijor { width: 500px; }
+  .nj-nijor { width: 520px; }
+  .nj-dusk { height: 440px; }
+  .nj-lights { margin-top: 6px; }
   .nj-street h1 > span { font-size: 34px; }
   .nj :where(h2) { font-size: 29px; }
   .nj-section { padding-top: 40px; }
   .nj-aisles { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 16px; }
   .nj-aisle, .nj-aisle:nth-child(-n + 2) { grid-column: auto; height: 180px; padding: 18px; font-size: 21px; border-radius: 26px; }
-  .nj-aisle svg { width: 150px; height: 125px; }
+  .nj-aisle svg { width: 158px; height: 132px; }
+  .nj-aisle::before { width: 220px; height: 220px; right: -40px; bottom: -80px; }
   .nj-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .nj-head { background: transparent; color: var(--ink); }
   .nj-head .nj-wrap { padding-block: 26px 4px; }
