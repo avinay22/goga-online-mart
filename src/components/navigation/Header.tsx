@@ -9,7 +9,6 @@ import {
   ShoppingBag,
   Sparkles,
   ChevronDown,
-  UtensilsCrossed,
   UserCheck,
   LogIn,
 } from "lucide-react";
@@ -53,7 +52,7 @@ export default function Header() {
               </div>
               <div className="flex flex-col">
                 <span className="font-serif font-black text-base sm:text-2xl text-forest-950 tracking-tight leading-none">
-                  AVISHAN <span className="text-[#C71F2D]">MART</span>
+                  Nijo<span className="text-[#C71F2D]">Mart</span>
                 </span>
                 {/* Desktop tagline only (on mobile, the hero section displays the tagline prominently) */}
                 <span className="hidden sm:inline text-[10px] sm:text-xs font-serif font-bold text-[#C71F2D] tracking-tight mt-0.5">
@@ -67,7 +66,7 @@ export default function Header() {
               <div className="relative">
                 <input
                   type="text"
-                  placeholder="Search local shops, Joha rice, Muga silk, tiffin..."
+                  placeholder="Search fashion, beauty, electronics, books, gifts or shops..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   className="w-full bg-white pl-10 pr-4 py-2 text-xs sm:text-sm rounded-xl border-2 border-[#C71F2D]/20 focus:outline-none focus:ring-2 focus:ring-[#C71F2D]/30 focus:border-[#C71F2D] text-charcoal-900 placeholder:text-forest-700/60 shadow-inner"
@@ -94,16 +93,7 @@ export default function Header() {
                 </div>
               </button>
 
-              {/* Daily Tiffin link (desktop) */}
-              <Link
-                href="/tiffin"
-                className="hidden lg:flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold text-forest-950 hover:bg-[#FAF4EA] transition-colors border border-forest-900/15 bg-white shadow-sm"
-              >
-                <UtensilsCrossed className="w-4 h-4 text-[#C71F2D]" />
-                <span>Daily Tiffin</span>
-              </Link>
-
-              {/* Gogo Rewards Badge (desktop/tablet) */}
+              {/* Nijo Rewards Badge (desktop/tablet) */}
               <Link
                 href="/rewards"
                 className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 sm:py-2 rounded-xl bg-[#FAF4EA] border border-[#D4A338]/50 text-forest-950 hover:bg-white transition-colors text-xs font-bold shadow-sm"
