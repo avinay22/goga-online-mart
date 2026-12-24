@@ -52,6 +52,7 @@ if (check || process.argv.includes('--web')) {
   }
   for (const [path,status] of [
     ['/auth/customer/register',201], ['/auth/customer/login',200], ['/auth/customer/login/pin',200],
+    ['/auth/operator/activate',200], ['/auth/seller/login',200], ['/auth/seller/login/pin',200],
   ] as const) {
     const schema=web.paths[path].post.responses[status].content['application/json'].schema;
     delete schema.properties.token;
@@ -63,6 +64,10 @@ if (check || process.argv.includes('--web')) {
   delete web.paths['/auth/customer/login/pin'].post.requestBody.content['application/json'].example.deviceToken;
   delete pinSchema.properties.deviceToken;
   pinSchema.required=pinSchema.required.filter((field:string)=>field!=='deviceToken');
+  const sellerPin=web.paths['/auth/seller/login/pin'].post.requestBody.content['application/json'];
+  delete sellerPin.example.deviceToken;
+  delete sellerPin.schema.properties.deviceToken;
+  sellerPin.schema.required=sellerPin.schema.required.filter((field:string)=>field!=='deviceToken');
   delete web.paths['/webhooks/payments'];
   const endpoints = Object.entries(document.paths).flatMap(([path, methods]) =>
     path === '/webhooks/payments'

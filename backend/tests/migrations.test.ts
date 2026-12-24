@@ -36,7 +36,7 @@ describe('Migrations and V1/V2 schema integrity (real Postgres)', () => {
     ).toBe('nijomart_test');
   });
 
-  it('applies migrations 1 to 24, 30 to 42 and 44 on a fresh DB, verifies 71 public tables, and passes all SQL test suites', async () => {
+  it('applies migrations 1 to 24 and 30 to 45 on a fresh DB, verifies 77 public tables, and passes all SQL test suites', async () => {
     db = await createScratchDatabase(false);
 
     const firstRun = await runMigrations(db.pool, MIGRATIONS_DIR);
@@ -78,7 +78,9 @@ describe('Migrations and V1/V2 schema integrity (real Postgres)', () => {
       '20261221_000039_recovery_financial_allocation.sql',
       '20261221_000041_device_session_refresh_hash_index.sql',
       '20261222_000042_customer_password_auth.sql',
+      '20261224_000043_onboarding_and_role_grants.sql',
       '20261224_000044_session_audience.sql',
+      '20261224_000045_operator_activation.sql',
     ]);
     expect(firstRun.skipped).toEqual([]);
 
@@ -123,7 +125,9 @@ describe('Migrations and V1/V2 schema integrity (real Postgres)', () => {
       '20261221_000039_recovery_financial_allocation.sql',
       '20261221_000041_device_session_refresh_hash_index.sql',
       '20261222_000042_customer_password_auth.sql',
+      '20261224_000043_onboarding_and_role_grants.sql',
       '20261224_000044_session_audience.sql',
+      '20261224_000045_operator_activation.sql',
     ]);
 
     // 45 V1 tables + email_tokens + 6 from migration 4 + shop_fines + 3 admin tables + 5 account tables + delivery_returns + driver_problem_reports + seller_bill_runs + driver_offboarding_requests + cancelled_driver_payout_lines + two push tables = 68 public domain tables (plus schema_migrations with RLS enabled)
@@ -132,7 +136,7 @@ describe('Migrations and V1/V2 schema integrity (real Postgres)', () => {
        FROM pg_tables
        WHERE schemaname = 'public' AND tablename <> 'schema_migrations'`,
     );
-    expect(tableCountRes.rows[0]?.cnt).toBe(71);
+    expect(tableCountRes.rows[0]?.cnt).toBe(77);
     const rounding=(await db.pool.query(`SELECT seller_claim_charge(50000,50000,2500)::text AS full,
       seller_claim_charge(30000,60000,3000)::text AS partial,
       seller_claim_charge(1,2,1)::text AS half,
@@ -172,6 +176,8 @@ describe('Migrations and V1/V2 schema integrity (real Postgres)', () => {
   const indexFile = '20261221_000041_device_session_refresh_hash_index.sql';
   const customerFile = '20261222_000042_customer_password_auth.sql';
   const audienceFile = '20261224_000044_session_audience.sql';
+  const onboardingFile = '20261224_000043_onboarding_and_role_grants.sql';
+  const activationFile = '20261224_000045_operator_activation.sql';
   const financeFiles = [
     '20261221_000033_seller_partial_hold.sql',
     '20261221_000034_structured_customer_claims.sql',
@@ -182,10 +188,10 @@ describe('Migrations and V1/V2 schema integrity (real Postgres)', () => {
     '20261221_000039_recovery_financial_allocation.sql',
   ];
   it.each([
-    {label:'existing anish (through 32)', pending:[pushFile,...financeFiles,indexFile,customerFile,audienceFile]},
-    {label:'finance-only review (through 39)', pending:[pushFile,indexFile,customerFile,audienceFile]},
-    {label:'all except index 41', pending:[indexFile,customerFile,audienceFile]},
-    {label:'combined schema through 41', pending:[customerFile,audienceFile]},
+    {label:'existing anish (through 32)', pending:[pushFile,...financeFiles,indexFile,customerFile,onboardingFile,audienceFile,activationFile]},
+    {label:'finance-only review (through 39)', pending:[pushFile,indexFile,customerFile,onboardingFile,audienceFile,activationFile]},
+    {label:'all except index 41', pending:[indexFile,customerFile,onboardingFile,audienceFile,activationFile]},
+    {label:'combined schema through 41', pending:[customerFile,onboardingFile,audienceFile,activationFile]},
   ])('upgrades $label without changing existing device sessions', async ({pending}) => {
     db = await createScratchDatabase(false);
     const olderDir = await fs.mkdtemp(path.join(os.tmpdir(), 'nijo-integration-upgrade-'));
@@ -213,7 +219,7 @@ describe('Migrations and V1/V2 schema integrity (real Postgres)', () => {
       const idx = await db.pool.query("SELECT to_regclass('public.device_sessions_refresh_hash_idx')::text AS name");
       expect(idx.rows[0].name).toBe('device_sessions_refresh_hash_idx');
       const tables = await db.pool.query<{cnt:number}>("SELECT count(*)::int AS cnt FROM pg_tables WHERE schemaname='public' AND tablename<>'schema_migrations'");
-      expect(tables.rows[0]?.cnt).toBe(71);
+      expect(tables.rows[0]?.cnt).toBe(77);
     } finally {
       await fs.rm(olderDir,{recursive:true,force:true});
     }

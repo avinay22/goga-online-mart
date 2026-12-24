@@ -10,7 +10,9 @@ import { createScratchDatabase } from './helpers/db.js';
 
 const PEPPER = 'fixture-auth-pepper-0123456789';
 const MIGRATIONS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../supabase/migrations');
+// The upgrade starts from a populated database without the audience column or anything after it.
 const MIGRATION = '20261224_000044_session_audience.sql';
+const LATER = ['20261224_000043_onboarding_and_role_grants.sql', MIGRATION, '20261224_000045_operator_activation.sql'];
 
 describe('scoped sessions (migration 44)', () => {
   it('upgrades a populated database without guessing authority from memberships', async () => {
@@ -18,7 +20,7 @@ describe('scoped sessions (migration 44)', () => {
     const older = await fs.mkdtemp(path.join(os.tmpdir(), 'nijo-audience-'));
     try {
       for (const file of await fs.readdir(MIGRATIONS))
-        if (file.endsWith('.sql') && file !== MIGRATION) await fs.copyFile(path.join(MIGRATIONS, file), path.join(older, file));
+        if (file.endsWith('.sql') && !LATER.includes(file)) await fs.copyFile(path.join(MIGRATIONS, file), path.join(older, file));
       await runMigrations(db.pool, older);
       const user = async (phone: string) => (await db.pool.query('INSERT INTO users(phone) VALUES($1) RETURNING id', [phone])).rows[0].id as string;
       const session = async (uid: string, password: boolean) => (await db.pool.query(
@@ -33,7 +35,7 @@ describe('scoped sessions (migration 44)', () => {
       // A seller who signed in with the customer password keeps that customer session.
       await db.pool.query('INSERT INTO customer_auth_devices(session_id) VALUES($1)', [ids.worker]);
 
-      expect((await runMigrations(db.pool, MIGRATIONS)).applied).toEqual([MIGRATION]);
+      expect((await runMigrations(db.pool, MIGRATIONS)).applied).toEqual(LATER);
       const row = async (id: string) => (await db.pool.query('SELECT audience, revoked_at IS NOT NULL AS revoked FROM device_sessions WHERE id=$1', [id])).rows[0];
       expect(await row(ids.buyer)).toEqual({ audience: 'customer', revoked: false });
       expect(await row(ids.seller)).toEqual({ audience: 'customer', revoked: true });

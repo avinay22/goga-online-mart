@@ -26,7 +26,7 @@
 |---|---|---|
 | 1 | Password policy and account-wide guessing guard | Built (`0d24aae`) |
 | 1 | Scoped sessions (migration 44) | Built (Checkpoint 3) |
-| 1 | Operator onboarding, activation, revoke, seller ID login (migrations 43, 45) | After scoped sessions |
+| 1 | Operator onboarding, activation, revoke, seller ID login (migrations 43, 45) | Built (Checkpoint 4) |
 | 2 | WhatsApp recovery (section 5.2) | Later |
 | 3 | Email reset, phone disputes and number release (5.3), multi-shop selection (3.2), durable counters | Later |
 
@@ -116,6 +116,21 @@ Known gaps:
 - Upgrade: driver password sessions become driver; old OTP sessions of people with a shop or driver profile are revoked.
 - Driver password reset still revokes all of that user's sessions; scoping it belongs to Phase 2.
 - The web still has one device cookie, so signing in to another panel replaces the previous sign-in in that browser. Separate cookies are a frontend task.
+
+### 4.2 Operator onboarding as built (Checkpoint 4)
+
+- Admin routes under `/admin/onboarding/applications` and `POST /admin/operators/{id}/revoke`: operations or super, fresh sign-in for changes.
+- Public routes: `/auth/operator/activate`, `/auth/seller/login`, `/auth/seller/login/pin`.
+- Driver credentials stay in `users.password_hash`/`pin_hash`, so phone sign-in is unchanged. Seller credentials are new tables.
+- With SMS off, OTP routes, `/seller/apply` and `/driver/register` are refused.
+
+Not built yet:
+
+1. Email delivery of codes and the page behind a tap-to-open link. Codes are sent by hand.
+2. Admin screens or CLI.
+3. Manual driver approval: the existing review still expects a document packet, so an onboarded driver stays pending in production.
+4. A driver activated by code has an unverified email and cannot go online until it is verified; no verification email is sent by activation.
+5. Changing a login ID, adding a customer login, forgotten-password reset.
 
 ## 5. Account matching, recovery and adding customer login
 

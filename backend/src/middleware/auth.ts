@@ -81,6 +81,7 @@ export async function resolveOptionalAuth(
     is_active: boolean;
     deleted_at: Date | null;
     audience: SessionAudience;
+    role_revoked: boolean;
     is_seller: boolean;
     is_driver: boolean;
   }>(
@@ -92,6 +93,8 @@ export async function resolveOptionalAuth(
        u."is_active",
        u."deleted_at",
        ds."audience",
+       EXISTS (SELECT 1 FROM "operator_role_grants" g WHERE g."user_id" = u."id" AND g."role" = ds."audience"
+         AND (g."status" = 'revoked' OR (g."status" = 'pending_activation' AND g."revoked_at" IS NOT NULL))) AS "role_revoked",
        EXISTS (
          SELECT 1 FROM "shops" s
          WHERE s."seller_user_id" = u."id" AND s."is_active" = true
@@ -119,6 +122,10 @@ export async function resolveOptionalAuth(
   }
   if (!row.is_active || row.deleted_at !== null) {
     throw new UnauthorizedError('User inactive or deleted');
+  }
+
+  if (row.role_revoked) {
+    throw new UnauthorizedError('Access for this role was removed');
   }
 
   // The session's audience decides which routes it opens; memberships never widen it.

@@ -66,6 +66,66 @@ export const routes = [
     "AdminBearer"
   ],
   [
+    "POST",
+    "/admin/onboarding/applications",
+    "AdminBearer"
+  ],
+  [
+    "GET",
+    "/admin/onboarding/applications",
+    "AdminBearer"
+  ],
+  [
+    "POST",
+    "/admin/onboarding/applications/{id}/verify",
+    "AdminBearer"
+  ],
+  [
+    "POST",
+    "/admin/onboarding/applications/{id}/approve",
+    "AdminBearer"
+  ],
+  [
+    "POST",
+    "/admin/onboarding/applications/{id}/activation",
+    "AdminBearer"
+  ],
+  [
+    "POST",
+    "/admin/onboarding/applications/{id}/reject",
+    "AdminBearer"
+  ],
+  [
+    "POST",
+    "/admin/onboarding/applications/{id}/cancel",
+    "AdminBearer"
+  ],
+  [
+    "POST",
+    "/admin/onboarding/applications/{id}/notice-sent",
+    "AdminBearer"
+  ],
+  [
+    "POST",
+    "/admin/operators/{id}/revoke",
+    "AdminBearer"
+  ],
+  [
+    "POST",
+    "/auth/operator/activate",
+    "public"
+  ],
+  [
+    "POST",
+    "/auth/seller/login",
+    "public"
+  ],
+  [
+    "POST",
+    "/auth/seller/login/pin",
+    "public"
+  ],
+  [
     "PUT",
     "/driver/push-token",
     "DeviceBearer"
