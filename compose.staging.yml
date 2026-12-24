@@ -1,0 +1,63 @@
+name: nijomart-staging
+x-backend: &backend
+  build:
+    context: .
+    dockerfile: Dockerfile.backend
+  environment:
+    NODE_ENV: staging
+    HOST: 0.0.0.0
+    PORT: 4000
+    DATABASE_URL: postgresql://nijomart:${STAGING_DB_PASSWORD:?required}@db:5432/nijomart_staging
+    OTP_PEPPER: ${STAGING_OTP_PEPPER:?required}
+    AUTH_TOKEN_PEPPER: ${STAGING_AUTH_TOKEN_PEPPER:?required}
+    ADMIN_TOTP_KEY: ${STAGING_ADMIN_TOTP_KEY:?required}
+    CORS_ORIGIN: ${STAGING_CORS_ORIGIN:-http://localhost:3000}
+    APP_BASE_URL: ${STAGING_APP_BASE_URL:-http://localhost:3000}
+    ALLOW_MOCK_MESSAGING: "true"
+    LOCAL_STAGING_AUTH: "true"
+    EMAIL_PROVIDER: mock
+    PAYMENT_PROVIDER: "off"
+    SMS_PROVIDER: mock
+    TRUST_PROXY: "false"
+  depends_on:
+    db:
+      condition: service_healthy
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: nijomart
+      POSTGRES_PASSWORD: ${STAGING_DB_PASSWORD:?required}
+      POSTGRES_DB: nijomart_staging
+    volumes:
+      - staging-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U nijomart -d nijomart_staging"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+  migrate:
+    <<: *backend
+    command: ["node", "dist/db/migrate-cli.js"]
+    restart: "no"
+  backend:
+    <<: *backend
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    tmpfs:
+      - /tmp/nijomart-staging-auth:uid=1000,gid=1000,mode=0700,size=1m
+    ports:
+      - "127.0.0.1:4400:4000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    stop_grace_period: 60s
+volumes:
+  staging-data:

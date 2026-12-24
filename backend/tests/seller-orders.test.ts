@@ -303,6 +303,9 @@ describe('seller order lifecycle (real Postgres)', () => {
     const list=async()=>(await request(path,'GET',undefined,admin)).json();
     const {net,driverId,cutoff,fingerprint}= (await list()).pending[0];
     expect(net).toBe(trip.payPaise);
+    expect((await list()).pending[0]).toMatchObject({destinationVerified:false,payable:false});
+    expect((await request(path,'POST',{net,driverId,cutoff,fingerprint},admin)).statusCode).toBe(409);
+    await createDemoSettlementDestination(d.uid);
     expect((await request(path,'POST',{net,driverId,cutoff,fingerprint},admin)).statusCode).toBe(200);
     expect((await list()).batches[0].overdue).toBe(true);
     expect((await list()).pending).toEqual([]);
@@ -313,7 +316,13 @@ describe('seller order lifecycle (real Postgres)', () => {
     expect((await disabled.inject({url:path,method:'POST',headers:admin,payload:body})).statusCode).toBe(403);
     expect(await one('SELECT id FROM payouts')).toBeUndefined();
   });
-  async function settlementFixture(){
+  async function createDemoSettlementDestination(driverId:string, verified=true) {
+    return (await db.pool.query(`WITH x AS (SELECT gen_random_uuid() AS id)
+      INSERT INTO payout_accounts(id,owner_user_id,kind,holder_name,upi_id_cipher,demo_driver,verified_at,test_transfer_ref,last4)
+      SELECT id,$1,'upi','Demo driver','SIMULATED',true,CASE WHEN $2 THEN $3::timestamptz END,
+        CASE WHEN $2 THEN 'MOCK-'||id::text END,'0000' FROM x RETURNING id`,[driverId,verified,new Date(nowMs)])).rows[0].id as string;
+  }
+  async function settlementFixture(verified=true){
     const d=await courier(1);
     const admin={authorization:'Bearer '+await adminSession(db.pool,PEPPER,d.uid,nowMs)};
     const path='/admin/driver-settlements';
@@ -323,12 +332,39 @@ describe('seller order lifecycle (real Postgres)', () => {
     ($1,'adjustment',5000,$2),($1,'adjustment',-500,$2),($1,'adjustment',4000,$2::timestamptz+interval '1 second')`,[d.uid,cutoff]);
     const list=()=>request(path,'GET',undefined,admin);
     const result=await list();expect(result.statusCode,result.body).toBe(200);
+    if(verified) await createDemoSettlementDestination(d.uid);
     const {driverId,net,fingerprint}=result.json().pending[0];
     const body={driverId,net,fingerprint,cutoff:cutoff.toISOString()};
     const create=()=>request(path,'POST',body,admin);
     const act=(id:string,action:string)=>request(path+'/'+id+'/decision','POST',action==='pay'?{action,expectedNet:net}:action==='fail'?{action,reason:'Mock decline'}:{action},admin);
     return {d,list,create,act,body,path,admin};
   }
+  it('shows unverified earnings but blocks batch preparation and payment until a current fictional destination is verified',async()=>{
+    const {d,list,create,act}=await settlementFixture(false);
+    expect((await list()).json().pending[0]).toMatchObject({net:'4500',destinationVerified:false,payable:false});
+    expect((await create()).statusCode).toBe(409);
+    // A verified real account must never be accepted by the mock settlement flow.
+    await db.pool.query("INSERT INTO payout_accounts(owner_user_id,kind,holder_name,upi_id_cipher,verified_at) VALUES($1,'upi','Synthetic real-type fixture','cipher',$2)",[d.uid,new Date(nowMs)]);
+    expect((await create()).statusCode).toBe(409);
+    const first=await createDemoSettlementDestination(d.uid,false);
+    expect((await create()).statusCode).toBe(409);
+    await db.pool.query("UPDATE payout_accounts SET verified_at=$2,test_transfer_ref='MOCK-'||id::text,demo_failed=true WHERE id=$1",[first,new Date(nowMs)]);
+    expect((await create()).statusCode).toBe(409);
+    await db.pool.query("UPDATE payout_accounts SET demo_failed=false WHERE id=$1",[first]);
+    expect((await list()).json().pending[0]).toMatchObject({destinationVerified:true,payable:true});
+    const prepared=await create();expect(prepared.statusCode,prepared.body).toBe(200);
+    const {id}=prepared.json();
+    expect((await list()).json().batches[0]).toMatchObject({destinationVerified:true,payable:true});
+    // Replacing a destination invalidates its previous verification, even after batching.
+    await db.pool.query('UPDATE payout_accounts SET is_active=false WHERE id=$1',[first]);
+    const replacement=await createDemoSettlementDestination(d.uid,false);
+    expect((await list()).json().batches[0]).toMatchObject({destinationVerified:false,payable:false});
+    expect((await act(id,'pay')).statusCode).toBe(409);
+    expect((await one('SELECT status FROM payouts')).status).toBe('ready');
+    await db.pool.query("UPDATE payout_accounts SET verified_at=$2,test_transfer_ref='MOCK-'||id::text WHERE id=$1",[replacement,new Date(nowMs)]);
+    expect((await act(id,'pay')).statusCode).toBe(200);
+    expect((await list()).json().batches[0]).toMatchObject({status:'paid',payable:false});
+  });
   it('uses IST cutoff, prevents duplicate batches and pays exactly once after retry',async()=>{
     const {list,create,act,d}=await settlementFixture();
     expect((await list()).json().pending[0]).toMatchObject({count:2,gross:'5000',deductions:'500',net:'4500'});
@@ -714,6 +750,148 @@ describe('seller order lifecycle (real Postgres)', () => {
     expect(earnings.rows).toEqual([{driver_id:driver.uid, trip_id:trip.id}]);
   });
 
+  it('rehearses V1 delivery, claim hold, seller statement and driver settlement together (synthetic only)', async () => {
+    // Real HTTP handlers, synthetic accounts and mock checkout in an isolated DB.
+    // No external bank or payment-provider operation is initiated.
+    // Checkout uses database creation timestamps, so start with the real clock.
+    await db.pool.query('UPDATE device_sessions SET expires_at=$1',[new Date(nowMs+3*86400000)]);
+    // Different category rates within the same shop, captured at checkout.
+    second=(await db.pool.query(`INSERT INTO products(shop_id,category_id,name,price_paise)
+      SELECT p.shop_id,c.id,'Fashion fixture',50000 FROM products p CROSS JOIN categories c
+      WHERE p.id=$1 AND c.slug='fashion' RETURNING id`,[productId])).rows[0].id;
+    await db.pool.query('UPDATE inventory SET quantity_available=10');
+    const order=await placedOrder();
+    const sellerId=(await one('SELECT seller_user_id AS id FROM shops')).id;
+    const sellerRaw=generateOpaqueToken(), seller={authorization:'Bearer '+sellerRaw};
+    await db.pool.query("INSERT INTO device_sessions(user_id,device_id_hash,refresh_hash,expires_at) VALUES($1,'seller-rehearsal',$2,$3)",[sellerId,hmacSha256Hex(PEPPER,sellerRaw),new Date(nowMs+3*86400000)]);
+    await db.pool.query("INSERT INTO shop_members(shop_id,user_id,member_role) SELECT id,seller_user_id,'owner' FROM shops");
+    const admin=await reviewer(),driver=await courier(1);
+    const refreshAdmin=async(ms:number)=>{
+      nowMs=ms;
+      await db.pool.query('UPDATE admin_sessions SET last_seen_at=$1,verified_at=$1,expires_at=$2',[new Date(ms),new Date(ms+3600000)]);
+    };
+    const shopOrder=(await request('/seller/orders','GET',undefined,seller)).json()[0].id;
+    expect((await request('/seller/orders/'+shopOrder+'/accept','POST',{prepMinutes:8},seller)).statusCode).toBe(200);
+    await tick();
+    const offer=(await driver.work()).offers[0];
+    expect((await driver.post('offers/'+offer.id+'/accept')).statusCode).toBe(200);
+    const trip=(await driver.work()).active;
+    expect((await request('/seller/orders/'+shopOrder+'/ready','POST',{},seller)).statusCode).toBe(200);
+    expect((await driver.post('stops/'+trip.stops[0].id+'/pickup')).statusCode).toBe(200);
+    const code=(await request('/orders/'+order.orderId+'/delivery-code','POST')).json().code;
+    expect((await driver.post('trips/'+trip.id+'/deliver',{code})).statusCode).toBe(200);
+    expect((await driver.post('trips/'+trip.id+'/deliver',{code})).statusCode).toBe(409);
+    const earning=(await db.pool.query('SELECT id,amount_paise FROM driver_earnings WHERE driver_id=$1',[driver.uid])).rows[0];
+    expect(Number(earning.amount_paise)).toBe(Number(trip.payPaise));
+    expect(Number(earning.amount_paise)).toBeGreaterThan(0);
+    expect(Number(earning.amount_paise)).toBeLessThan(80000);
+    const financial=()=>request('/admin/reports/financial-reconciliation','GET',undefined,admin);
+    const startReport=await financial();
+    expect(startReport.statusCode,startReport.body).toBe(200);
+    const booked=(await db.pool.query('SELECT platform_fee_paise,gst_paise,delivery_fee_paise FROM orders WHERE id=$1',[order.orderId])).rows[0];
+    const shopBooked=(await db.pool.query('SELECT seller_payable_paise,commission_paise FROM shop_orders WHERE id=$1',[shopOrder])).rows[0];
+    expect(startReport.json()).toMatchObject({internalOk:true,externalBankReconciled:false,taxReviewRequired:true,
+      totals:{orderHold:'0',refundPayable:'0',sellerPayable:shopBooked.seller_payable_paise,
+        driverAccruedPayable:earning.amount_paise,bookedGst:booked.gst_paise,deliveryFeeIncome:booked.delivery_fee_paise,
+        platformFeeIncome:booked.platform_fee_paise,commissionIncome:shopBooked.commission_paise,driverCompensationCost:earning.amount_paise}});
+    expect((await request('/admin/reports/financial-reconciliation')).statusCode).toBe(403);
+    // A synthetic opening credit makes this real delivery cross exactly ₹800.
+    await db.pool.query("INSERT INTO driver_earnings(driver_id,kind,amount_paise,note,created_at) VALUES($1,'adjustment',$2,'Synthetic prior earned balance for threshold test',$3)",[driver.uid,80000-Number(earning.amount_paise),new Date(nowMs-3600000)]);
+    const item=(await db.pool.query('SELECT id,unit_price_paise,line_total_paise,commission_paise FROM order_items WHERE shop_order_id=$1 AND product_id=$2',[shopOrder,productId])).rows[0];
+    const so=(await db.pool.query('SELECT seller_payable_paise,items_total_paise,commission_paise FROM shop_orders WHERE id=$1',[shopOrder])).rows[0];
+    const payable=BigInt(so.seller_payable_paise);
+    const disputed=BigInt(item.unit_price_paise);
+    // The platform gives back its commission on the disputed item; the seller bears only the rest.
+    const commissionBack=(disputed*BigInt(item.commission_paise)*2n+BigInt(item.line_total_paise))/(BigInt(item.line_total_paise)*2n);
+    const blended=(disputed*BigInt(so.commission_paise)*2n+BigInt(so.items_total_paise))/(BigInt(so.items_total_paise)*2n);
+    expect(blended).not.toBe(commissionBack);
+    expect(commissionBack).toBe(1500n); // original pharmacy snapshot (5%), not blended fashion rate
+    // Subsequent category changes must not change this claim or its reserve.
+    await db.pool.query("UPDATE categories SET commission_bp=1000 WHERE slug='pharmacy'");
+    expect(commissionBack>0n).toBe(true);
+    const charge=disputed-commissionBack,billable=(payable-charge).toString();
+    expect(BigInt(billable)>0n).toBe(true);
+    const claimUrl='/customer/orders/'+order.orderId+'/claims';
+    const claimResponse=await request(claimUrl,'POST',{itemId:item.id,kind:'missing_item',quantity:1,description:'Synthetic missing item report',image:Buffer.from([255,216,1,2,3,4,5,6,7,8,255,217]).toString('base64')});
+    expect(claimResponse.statusCode,claimResponse.body).toBe(201);
+    const claimId=claimResponse.json().id;
+    expect(claimResponse.json().amountPaise).toBe(disputed.toString());
+    let preview=(await request('/seller/bills/next','GET',undefined,seller)).json();
+    if (Date.parse(preview.deliveredBy)<nowMs) {
+      await refreshAdmin(Date.parse(preview.cutoff)+60000);
+      await db.pool.query('UPDATE device_sessions SET expires_at=$1',[new Date(nowMs+10*86400000)]);
+      preview=(await request('/seller/bills/next','GET',undefined,seller)).json();
+    }
+    expect(preview).toMatchObject({net:billable,held:{amount:charge.toString()}});
+    await refreshAdmin(Date.parse(preview.cutoff)+60000);
+    await db.pool.query('UPDATE device_sessions SET expires_at=$1',[new Date(nowMs+10*86400000)]);
+    expect((await request('/admin/seller-bills/run','POST',undefined,admin)).json()).toMatchObject({created:1,failed:0});
+    const statement=(await request('/admin/seller-bills','GET',undefined,admin)).json().bills[0];
+    expect(statement.net).toBe(billable);
+    expect((await request('/seller/bills/'+statement.id,'GET',undefined,seller)).json().net).toBe(billable);
+    // Existing verified seller fixture; never use real banking details.
+    await db.pool.query("INSERT INTO payout_accounts(owner_user_id,kind,holder_name,upi_id_cipher,verified_at,last4) VALUES($1,'upi','Synthetic seller','TEST_ONLY',$2,'0000')",[sellerId,new Date(nowMs)]);
+    const sellerPayment={expectedNet:billable,reference:'REHEARSAL_SELLER001'};
+    const paySeller=()=>request('/admin/seller-bills/'+statement.id+'/pay','POST',sellerPayment,admin);
+    expect((await paySeller()).json()).toMatchObject({status:'paid',repeated:false});
+    expect((await paySeller()).json()).toMatchObject({status:'paid',repeated:true});
+    const approved=await request('/admin/issues/'+claimId+'/decision','POST',{status:'approved',bearer:'seller',reason:'Synthetic evidence reviewed'},admin);
+    expect(approved.statusCode,approved.body).toBe(200);
+    expect((await db.pool.query('SELECT amount_paise::text AS a,seller_charge_paise::text AS c FROM refunds WHERE issue_report_id=$1',[claimId])).rows[0])
+      .toEqual({a:disputed.toString(),c:charge.toString()});
+    gateway.refundOutcome='completed';await refunds.processRefunds();
+    expect((await request(claimUrl)).json().claims[0]).toMatchObject({status:'resolved',refundStatus:'completed'});
+    expect((await request('/seller/bills/next','GET',undefined,seller)).json()).toMatchObject({net:'0',held:{amount:'0'}});
+    expect((await request('/admin/seller-bills/reconciliation','GET',undefined,admin)).json().ok).toBe(true);
+    const afterRefund=(await financial()).json();
+    expect(afterRefund).toMatchObject({checks:{captureMismatches:0,refundMismatches:0,sellerPaymentMismatches:0,
+      sellerLiabilityMismatches:0,claimReservationMismatches:0,unclassifiedDriverAdjustments:1},totals:{orderHold:'0',sellerPayable:'0',refundPayable:'0',
+      commissionIncome:(BigInt(so.commission_paise)-commissionBack).toString(),
+      gatewayClearing:(BigInt(order.amountPaise)-disputed).toString(),bankRecordedNet:(-BigInt(billable)).toString()}});
+    expect((await db.pool.query("SELECT count(*)::int AS n FROM ledger_transactions WHERE kind='seller_paid' AND ref_id=$1",[statement.id])).rows[0].n).toBe(1);
+
+    // Switch to a second test-only app with payment provider off. The account
+    // verification and payment record below are synthetic; no bank is contacted.
+    // Cross a full daily driver cutoff, including Friday afternoon seller runs.
+    await refreshAdmin(nowMs+24*3600000);
+    await db.pool.query('UPDATE device_sessions SET password_login_at=$1 WHERE user_id=$2',[new Date(nowMs),driver.uid]);
+    const manualApp=db.registerApp(await buildApp({pool:db.pool,corsOrigin:'http://localhost:3000',
+      otpPepper:'test-otp-pepper-0123456789abcdef',authTokenPepper:PEPPER,logLevel:'silent',
+      nowFn:()=>nowMs,manualDriverPayoutKey:'ab'.repeat(32)}));
+    const m=(url:string,method:'GET'|'POST'|'PUT',headers=admin,payload?:object)=>
+      manualApp.inject({url,method,headers,...(payload?{payload}:{})});
+    const submitted=await m('/driver/payout-destination','PUT',driver.headers,{kind:'upi',previous:null,holderName:'Synthetic driver',upiId:'fixture@invalid'});
+    expect(submitted.statusCode,submitted.body).toBe(200);
+    const destinationId=submitted.json().id;
+    expect((await m('/admin/driver-payout-destinations/'+destinationId+'/decision','POST',admin,{action:'verify',method:'bank_evidence',reference:'REHEARSAL_EVIDENCE001',confirmedOwner:true,reason:'Synthetic verification evidence'})).statusCode).toBe(200);
+    expect((await m('/admin/driver-payouts/run','POST')).json()).toEqual({created:1,failed:0});
+    expect((await m('/admin/driver-payouts/run','POST')).json()).toEqual({created:0,failed:0});
+    const driverBill=(await m('/admin/driver-payouts','GET')).json().batches[0];
+    expect(driverBill).toMatchObject({driverId:driver.uid,net:'80000',destinationId,status:'ready'});
+    const driverPayPath='/admin/driver-payouts/'+driverBill.id+'/decision';
+    expect((await m(driverPayPath,'POST',admin,{action:'begin',expectedNet:'80000',destinationId})).statusCode).toBe(200);
+    const record={action:'pay',expectedNet:'80000',destinationId,transferredAt:new Date(nowMs).toISOString(),confirmedExternalPayment:true,reference:'REHEARSAL_DRIVER001'};
+    expect((await m(driverPayPath,'POST',admin,{...record,reference:'REHEARSAL_SELLER001'})).statusCode).toBe(409);
+    const paid=await m(driverPayPath,'POST',admin,record);expect(paid.statusCode,paid.body).toBe(200);
+    expect(paid.json()).toMatchObject({status:'paid',repeated:false});
+    expect((await m(driverPayPath,'POST',admin,record)).json().repeated).toBe(true);
+    expect((await m('/admin/driver-payouts/reconciliation','GET')).json()).toMatchObject({ok:true,transferPending:0,unbatched:{net:'0',count:0}});
+    const dashboard=(await m('/driver/dashboard','GET',driver.headers)).json();
+    expect(dashboard.payouts[0]).toMatchObject({status:'paid',net:'80000',reference:'REHEARSAL_DRIVER001',simulated:false});
+    expect((await db.pool.query('SELECT count(*)::int AS n FROM payout_lines WHERE ref_id=$1',[earning.id])).rows[0].n).toBe(1);
+    // Verify that recorded postings balance. This is NOT a proof of complete
+    // general-ledger recognition: allocation to GST, seller and income accounts
+    // and independent bank reconciliation are separate launch gates.
+    expect((await db.pool.query('SELECT count(*)::int AS n FROM (SELECT txn_id FROM ledger_entries GROUP BY txn_id HAVING sum(debit_paise)<>sum(credit_paise)) x')).rows[0].n).toBe(0);
+    expect((await db.pool.query("SELECT count(*)::int AS n FROM ledger_transactions WHERE ref_id=$1 AND kind IN ('driver_manual_due','driver_manual_paid')",[driverBill.id])).rows[0].n).toBe(2);
+    expect((await m('/admin/reports/financial-reconciliation','GET')).json()).toMatchObject({
+      internalOk:false,externalBankReconciled:false,checks:{unclassifiedDriverAdjustments:1,driverEarningMismatches:0,
+        driverAccrualMismatches:0,driverBatchLiabilityMismatch:0,sellerLiabilityMismatches:0},
+      totals:{driverAccruedPayable:'0',driverBatchedPayable:'0',driverCompensationCost:'80000',
+        bankRecordedNet:(-BigInt(billable)-80000n).toString()}});
+
+  });
+
   it('keeps proof customer-only and completes and credits exactly once', async () => {
     const { o, d, trip, collect } = await assigned();
     const issue = (headers = auth()) =>
@@ -776,6 +954,36 @@ describe('seller order lifecycle (real Postgres)', () => {
     const collect = () => d.post('stops/' + trip.stops[0].id + '/pickup');
     return { o, d, trip, collect };
   }
+  it('stops stale offer acceptance when offboarding is requested but allows an already assigned delivery to finish',async()=>{
+    const o=await prepare();
+    expect((await call(o.id,'accept')).statusCode).toBe(200);
+    const d=await courier(1),other=await courier(2,0.0002);
+    await tick();
+    const stale=(await d.work()).offers[0],offer=(await other.work()).offers[0];
+    expect(stale).toBeTruthy();expect(offer).toBeTruthy();
+    const quit=await d.post('offboarding',{reason:'Fixture driver requests closure'});
+    expect(quit.statusCode,quit.body).toBe(200);
+    expect((await d.work()).offers).toHaveLength(0);
+    expect((await d.post('offers/'+stale.id+'/accept')).statusCode).toBe(409);
+    expect((await other.post('offers/'+offer.id+'/accept')).statusCode).toBe(200);
+    const trip=(await other.work()).active;
+    const activeQuit=await other.post('offboarding',{reason:'Finish current trip only'});
+    expect(activeQuit.statusCode,activeQuit.body).toBe(200);
+    const admin=await reviewer(),path='/admin/driver-offboarding/'+activeQuit.json().id+'/decision';
+    const approval=()=>request(path,'POST',{action:'approve',reason:'Operations clearance checked'},admin);
+    expect((await approval()).statusCode).toBe(409);
+    expect((await other.locate()).statusCode).toBe(200);
+    expect((await call(o.id,'ready')).statusCode).toBe(200);
+    expect((await other.post('stops/'+trip.stops[0].id+'/pickup')).statusCode).toBe(200);
+    const code=(await request('/orders/'+o.orderId+'/delivery-code','POST')).json().code;
+    expect((await other.post('trips/'+trip.id+'/deliver',{code})).statusCode).toBe(200);
+    expect((await other.work()).active).toBeNull();
+    expect((await other.locate()).statusCode).toBe(409);
+    const approved=await approval();
+    expect(approved.statusCode,approved.body).toBe(200);
+    const statement=await request('/driver/offboarding','GET',undefined,other.headers);
+    expect(statement.json()).toMatchObject({latest:{status:'approved'},balance:{activeTrips:0,unbatchedNet:trip.payPaise}});
+  });
   it('serializes overlapping release and pickup without orphaning a paid delivery', async()=>{
     const { o,d,trip,collect }=await assigned();
     expect((await call(o.id,'ready')).statusCode).toBe(200);
@@ -885,6 +1093,27 @@ describe('seller order lifecycle (real Postgres)', () => {
     await recoverReturns(db.pool,()=>nowMs);
     expect((await one('SELECT amount_paise FROM refunds')).amount_paise).toBe('60000');
     expect((await db.pool.query('SELECT quantity_available FROM inventory WHERE product_id=$1',[second])).rows[0].quantity_available).toBe(9);
+    const retained=(await db.pool.query('SELECT recovery_seller_payable_paise,recovery_commission_paise FROM shop_orders WHERE id=$1',[o.id])).rows[0];
+    expect(retained).toEqual({recovery_seller_payable_paise:'9500',recovery_commission_paise:'500'});
+    await recoverReturns(db.pool,()=>nowMs);
+    const report=(await request('/admin/reports/financial-reconciliation','GET',undefined,await reviewer())).json();
+    expect(report).toMatchObject({internalOk:true,totals:{orderHold:'0',sellerPayable:'9500',commissionIncome:'500',refundPayable:'60000',reattemptFeeIncome:'0'}});
+    const sellerId=(await one('SELECT seller_user_id FROM shops')).seller_user_id;
+    const token=generateOpaqueToken();
+    await db.pool.query("INSERT INTO device_sessions(user_id,device_id_hash,refresh_hash,expires_at) VALUES($1,'recovery',$2,$3)",[sellerId,hmacSha256Hex(PEPPER,token),new Date(nowMs+10*86400000)]);
+    const seller={authorization:'Bearer '+token};
+    const preview=(await request('/seller/bills/next','GET',undefined,seller)).json();
+    expect(preview.orders[0]).toMatchObject({basis:'retained_perishable',deliveredAt:null,amount:'9500'});
+    // Advance far enough for a completed cutoff and the claim hold window.
+    nowMs+=7*86400000;
+    await db.pool.query('UPDATE device_sessions SET expires_at=$1',[new Date(nowMs+86400000)]);
+    const financeAdmin=await reviewer();
+    expect((await request('/admin/seller-bills/run','POST',undefined,financeAdmin)).json()).toMatchObject({created:1,failed:0});
+    const bill=(await request('/seller/bills','GET',undefined,seller)).json().bills[0];
+    expect(bill.net).toBe('9500');
+    const detail=await request('/seller/bills/'+bill.id,'GET',undefined,seller);
+    expect(detail.statusCode,detail.body).toBe(200);
+    expect(detail.json().lines[0]).toMatchObject({amount:'9500',deliveredAt:null,reason:'Verified retained perishable balance'});
   });
   async function reviewer(){
     const actor=(await one("INSERT INTO users(phone) SELECT '+91800000'||lpad(count(*)::text,4,'0') FROM users RETURNING id")).id;
@@ -1011,6 +1240,36 @@ describe('seller order lifecycle (real Postgres)', () => {
     await refunds.processRefunds();
     expect((await one('SELECT status FROM refunds')).status).toBe('completed');
     expect((await one('SELECT payment_status FROM orders')).payment_status).toBe('partially_refunded');
+    const report=(await request('/admin/reports/financial-reconciliation','GET',undefined,await reviewer())).json();
+    expect(report).toMatchObject({internalOk:true,totals:{orderHold:'0',sellerPayable:'0',commissionIncome:'0',refundPayable:'0',reattemptFeeIncome:String(pay.json().amountPaise)}});
+  });
+  it('successful paid retry books the products once and both attempts separately',async()=>{
+    second=(await one("INSERT INTO products(shop_id,category_id,name,price_paise) SELECT shop_id,category_id,'Produce',10000 FROM products RETURNING id")).id;
+    await db.pool.query('UPDATE inventory SET quantity_available=10');
+    const {o,d,trip,collect}=await assigned();
+    await db.pool.query('UPDATE order_items SET perishable=true WHERE product_id=$1',[second]);
+    await call(o.id,'ready');await collect();
+    const id=await absent(d,trip.id);
+    const pay=await request('/orders/'+o.orderId+'/reattempt','POST');
+    expect(pay.statusCode,pay.body).toBe(200);
+    const event=captured(pay.json(),{eventId:'evt-good-retry',gatewayPaymentId:'pay-good-retry'});
+    expect((await webhook(event)).json().result).toBe('confirmed');
+    expect((await request('/seller/attempts/'+id+'/return','POST')).statusCode).toBe(200);
+    await recoverReturns(db.pool,()=>nowMs);await tick();
+    const f=(await d.work()).offers[0];
+    expect((await d.post('offers/'+f.id+'/accept')).statusCode).toBe(200);
+    const secondTrip=(await d.work()).active;
+    expect((await d.post('stops/'+secondTrip.stops[0].id+'/pickup')).statusCode).toBe(200);
+    const code=(await request('/orders/'+o.orderId+'/delivery-code','POST')).json().code;
+    expect((await d.post('trips/'+secondTrip.id+'/deliver',{code})).statusCode).toBe(200);
+    expect((await d.post('trips/'+secondTrip.id+'/deliver',{code})).statusCode).toBe(409);
+    const report=(await request('/admin/reports/financial-reconciliation','GET',undefined,await reviewer())).json();
+    expect(report).toMatchObject({internalOk:true,totals:{orderHold:'0',sellerPayable:'66500',commissionIncome:'3500',
+      reattemptFeeIncome:String(pay.json().amountPaise),driverAccruedPayable:String(2*Number(trip.payPaise))}});
+    expect((await one("SELECT count(*) FROM ledger_transactions WHERE kind='order_allocated'")).count).toBe('1');
+    const claim=(await request('/customer/orders/'+o.orderId+'/claims')).json();
+    expect(claim.items.find((i:{name:string})=>i.name==='Produce').canClaim).toBe(false);
+    expect(claim.items.find((i:{name:string})=>i.name==='Item').canClaim).toBe(true);
   });
   it('permits early assignment but requires seller readiness before pickup', async()=>{
     const o=await prepare();
@@ -1125,8 +1384,17 @@ describe('seller order lifecycle (real Postgres)', () => {
     await call(o.id, 'accept');
     const drivers = [await courier(1), await courier(2)];
     await tick();
+    // Both drivers must see their offers before either can accept. Otherwise
+    // the winner may remove the second driver's offer before its GET returns.
+    const offers = await Promise.all(drivers.map(async (d) => {
+      const { offers } = await d.work();
+      expect(offers).toHaveLength(1);
+      return offers[0];
+    }));
+    expect(offers.every(Boolean)).toBe(true);
+    expect(offers[0].id).not.toBe(offers[1].id);
     const results = await Promise.all(
-      drivers.map(async (d) => d.post('offers/' + (await d.work()).offers[0].id + '/accept')),
+      drivers.map((d, i) => d.post('offers/' + offers[i].id + '/accept')),
     );
     expect(results.map((r) => r.statusCode).sort()).toEqual([200, 409]);
     expect(await one("SELECT id FROM trip_offers WHERE status='lost_race'")).toBeTruthy();
@@ -1472,8 +1740,8 @@ describe('seller order lifecycle (real Postgres)', () => {
     await prepare();
     await rootLogin();
     const row =
-      await one(`INSERT INTO payouts(kind,owner_user_id,cutoff_at,gross_paise,net_paise,status,utr_ref)
-      SELECT 'seller',customer_id,now(),9007199254740993,9007199254740993,'ready','private-transfer' FROM orders RETURNING id`);
+      await one(`INSERT INTO payouts(kind,owner_user_id,cutoff_at,gross_paise,net_paise,status,utr_ref,due_at)
+      SELECT 'seller',customer_id,now(),9007199254740993,9007199254740993,'ready','private-transfer',now() FROM orders RETURNING id`);
     await db.pool.query(
       "INSERT INTO payout_lines(payout_id,ref_type,ref_id,amount_paise) SELECT $1,'shop_order',id,9007199254740993 FROM shop_orders",
       [row.id],

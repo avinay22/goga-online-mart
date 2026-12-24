@@ -3,6 +3,7 @@ import type { Pool, PoolClient } from 'pg';
 import { z } from 'zod';
 import { adminGuard } from '../middleware/admin.js';
 import { HttpError } from '../errors.js';
+import { decideIssue, issueDecision as issue } from '../services/claims.js';
 
 export const page = z
   .object({
@@ -12,16 +13,7 @@ export const page = z
   .strict();
 const params = z.object({ id: z.string().uuid() });
 const reason = z.string().trim().min(5).max(500);
-const issue = z.discriminatedUnion('status', [
-  z
-    .object({
-      status: z.literal('approved'),
-      bearer: z.enum(['seller', 'driver', 'platform']),
-      reason,
-    })
-    .strict(),
-  z.object({ status: z.literal('rejected'), reason }).strict(),
-]);
+
 
 export async function auditedChange(
   pool: Pool,
@@ -112,9 +104,13 @@ export function registerReviews(
     return {
       issues: (
         await pool.query(
-          `SELECT id,order_id,shop_order_id,order_item_id,reason,status,bearer,photo_path IS NOT NULL AS has_photo,created_at,decided_at
- FROM issue_reports WHERE status=$3 ORDER BY created_at,id LIMIT $1 OFFSET $2`,
-          [limit, offset, status],
+          `SELECT i.id,i.order_id,i.shop_order_id,i.order_item_id,i.reason,i.status,i.bearer,
+ (i.photo_path IS NOT NULL OR i.evidence_cipher IS NOT NULL) AS has_photo,i.created_at,i.decided_at,
+ i.claim_kind,i.claim_qty,i.approved_qty,i.refund_paise,i.decision_due_at,
+ coalesce(i.status='open' AND i.decision_due_at<=$4,false) AS overdue,
+ r.id AS refund_id,r.status AS refund_status,r.bearer AS refund_bearer
+ FROM issue_reports i LEFT JOIN refunds r ON r.issue_report_id=i.id WHERE i.status=$3 ORDER BY i.created_at,i.id LIMIT $1 OFFSET $2`,
+          [limit, offset, status, new Date(clock())],
         )
       ).rows,
     };
@@ -128,21 +124,7 @@ export function registerReviews(
       'issue_report',
       id,
       'admin.issue_decision',
-      async (c) => {
-        const result = await c.query(
-          `UPDATE issue_reports SET status=$2,bearer=$3,decided_by=$4,decided_at=$5
- WHERE id=$1 AND status='open'`,
-          [
-            id,
-            body.status,
-            body.status === 'approved' ? body.bearer : null,
-            req.auth!.userId,
-            new Date(clock()),
-          ],
-        );
-        if (!result.rowCount) throw new HttpError(409, 'Issue unavailable or already reviewed');
-        return body;
-      },
+      c => decideIssue(c,id,req.auth!.userId,body,new Date(clock())),
     );
   });
   app.get('/admin/fines', ops, async (req) => {

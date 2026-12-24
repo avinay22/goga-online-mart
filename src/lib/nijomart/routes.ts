@@ -26,6 +26,16 @@ export const routes = [
     "DeviceBearer"
   ],
   [
+    "PUT",
+    "/driver/push-token",
+    "DeviceBearer"
+  ],
+  [
+    "DELETE",
+    "/driver/push-token",
+    "DeviceBearer"
+  ],
+  [
     "GET",
     "/driver/availability",
     "DeviceBearer"
@@ -322,6 +332,21 @@ export const routes = [
   ],
   [
     "GET",
+    "/customer/orders/{id}/claims",
+    "DeviceBearer"
+  ],
+  [
+    "POST",
+    "/customer/orders/{id}/claims",
+    "DeviceBearer"
+  ],
+  [
+    "GET",
+    "/admin/issues/{id}/evidence",
+    "AdminBearer"
+  ],
+  [
+    "GET",
     "/admin/issues",
     "AdminBearer"
   ],
@@ -368,6 +393,11 @@ export const routes = [
   [
     "GET",
     "/admin/audit",
+    "AdminBearer"
+  ],
+  [
+    "GET",
+    "/admin/reports/financial-reconciliation",
     "AdminBearer"
   ],
   [
@@ -637,6 +667,51 @@ export const routes = [
   ],
   [
     "GET",
+    "/admin/seller-settlements/preview",
+    "AdminBearer"
+  ],
+  [
+    "GET",
+    "/admin/seller-bills",
+    "AdminBearer"
+  ],
+  [
+    "GET",
+    "/seller/bills",
+    "DeviceBearer"
+  ],
+  [
+    "GET",
+    "/seller/bills/next",
+    "DeviceBearer"
+  ],
+  [
+    "GET",
+    "/seller/bills/{id}",
+    "DeviceBearer"
+  ],
+  [
+    "GET",
+    "/admin/seller-bills/reconciliation",
+    "AdminBearer"
+  ],
+  [
+    "POST",
+    "/admin/seller-bills/{id}/pay",
+    "AdminBearer"
+  ],
+  [
+    "POST",
+    "/admin/seller-bills/{id}/fail",
+    "AdminBearer"
+  ],
+  [
+    "POST",
+    "/admin/seller-bills/run",
+    "AdminBearer"
+  ],
+  [
+    "GET",
     "/admin/driver-settlements",
     "AdminBearer"
   ],
@@ -648,6 +723,86 @@ export const routes = [
   [
     "POST",
     "/admin/driver-settlements/{id}/decision",
+    "AdminBearer"
+  ],
+  [
+    "GET",
+    "/driver/payout-destination",
+    "DeviceBearer"
+  ],
+  [
+    "PUT",
+    "/driver/payout-destination",
+    "DeviceBearer"
+  ],
+  [
+    "GET",
+    "/admin/driver-payout-destinations",
+    "AdminBearer"
+  ],
+  [
+    "GET",
+    "/admin/driver-payout-destinations/{id}/details",
+    "AdminBearer"
+  ],
+  [
+    "POST",
+    "/admin/driver-payout-destinations/{id}/decision",
+    "AdminBearer"
+  ],
+  [
+    "GET",
+    "/admin/driver-payouts",
+    "AdminBearer"
+  ],
+  [
+    "POST",
+    "/admin/driver-payouts/run",
+    "AdminBearer"
+  ],
+  [
+    "POST",
+    "/admin/driver-payouts/{id}/decision",
+    "AdminBearer"
+  ],
+  [
+    "GET",
+    "/admin/driver-payouts/reconciliation",
+    "AdminBearer"
+  ],
+  [
+    "GET",
+    "/driver/offboarding",
+    "DeviceBearer"
+  ],
+  [
+    "POST",
+    "/driver/offboarding",
+    "DeviceBearer"
+  ],
+  [
+    "POST",
+    "/driver/offboarding/{id}/withdraw",
+    "DeviceBearer"
+  ],
+  [
+    "GET",
+    "/admin/driver-offboarding",
+    "AdminBearer"
+  ],
+  [
+    "POST",
+    "/admin/driver-offboarding/{id}/decision",
+    "AdminBearer"
+  ],
+  [
+    "POST",
+    "/admin/driver-offboarding/{id}/final-payout",
+    "AdminBearer"
+  ],
+  [
+    "POST",
+    "/admin/driver-offboarding/{id}/close",
     "AdminBearer"
   ],
   [

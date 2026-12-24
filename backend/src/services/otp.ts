@@ -51,6 +51,7 @@ export class OtpService {
   ) {}
 
   async requestOtp(input: RequestOtpInput): Promise<RequestOtpResult> {
+    this.smsSender.validateRecipient?.(input.phone);
     const policy = await this.settings.getOtpPolicy();
     const { digits, expirySeconds, resendSeconds, maxRequestsPerHour: maxPerHour } = policy;
 
@@ -98,6 +99,12 @@ export class OtpService {
         throw new RateLimitError(waitSec, 'Please wait before requesting another OTP');
       }
 
+      // Supersede older codes of the same purpose. This is rolled back if delivery fails.
+      await client.query(
+        `UPDATE "otp_challenges" SET "consumed_at" = $3
+         WHERE "phone" = $1 AND "purpose" = $2 AND "consumed_at" IS NULL`,
+        [input.phone, input.purpose, nowDate],
+      );
       await client.query(
         `INSERT INTO "otp_challenges" ("phone", "purpose", "code_hash", "sent_at", "expires_at")
          VALUES ($1, $2, $3, $4, $5)`,
@@ -134,6 +141,8 @@ export class OtpService {
     try {
       await client.query('BEGIN');
 
+      // Coordinate verification with replacement requests for the same phone.
+      await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [input.phone]);
       const challengeRes = await client.query<{
         id: string;
         code_hash: string;

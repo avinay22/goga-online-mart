@@ -431,11 +431,11 @@ export function registerAccounts(
     const payouts = (
       await pool.query(
         `SELECT p.id,p.status,p.simulated,p.net_paise AS net,p.gross_paise AS gross,p.deductions_paise AS deductions,p.paid_at AS "paidAt",p.cutoff_at AS cutoff,p.due_at AS due,
- CASE WHEN p.simulated THEN p.utr_ref END AS reference,
+ CASE WHEN p.simulated OR (p.manual_driver AND p.status='paid') THEN p.utr_ref END AS reference,
  ARRAY(SELECT json_build_object('id',e.id,'trip',e.trip_id,'kind',e.kind,'amount',l.amount_paise::text,'at',e.created_at)
  FROM payout_lines l JOIN driver_earnings e ON l.ref_type='driver_earning' AND l.ref_id=e.id AND e.payout_id=p.id
  WHERE l.payout_id=p.id AND e.driver_id=$1 ORDER BY e.created_at,e.id) AS lines
- FROM payouts p WHERE owner_user_id=$1 AND p.kind='driver' ORDER BY p.created_at DESC LIMIT 25`,
+ FROM payouts p WHERE owner_user_id=$1 AND p.kind='driver' AND p.status<>'cancelled' ORDER BY p.created_at DESC LIMIT 25`,
         args,
       )
     ).rows;

@@ -61,9 +61,10 @@ export class DriverAuthService {
     password: string;
     vehicleType: 'tum_tum' | 'bike' | 'scooty' | 'cycle';
   }): Promise<{ ok: true }> {
+    const normalizedEmail = input.email.trim().toLowerCase();
+    this.emailSender.validateRecipient?.(normalizedEmail);
     const minLength = await this.settings.getPositiveIntSetting('auth.password_min_length');
     const client = await this.pool.connect();
-    const normalizedEmail = input.email.trim().toLowerCase();
     const now = new Date(this.nowFn());
     const token = generateEmailToken();
 
@@ -86,6 +87,16 @@ export class DriverAuthService {
 
       validatePassword(input.password, user.phone, minLength);
 
+      // Check the caller's own profile before examining the requested address.
+      // Otherwise an existing driver could distinguish a verified email from a new one.
+      const profileRes = await client.query(
+        'SELECT 1 FROM "driver_profiles" WHERE "user_id" = $1',
+        [input.userId],
+      );
+      if (profileRes.rowCount) {
+        throw new HttpError(409, 'Driver profile already exists');
+      }
+
       const emailHolderRes = await client.query<{
         id: string;
         email_verified_at: Date | null;
@@ -107,14 +118,6 @@ export class DriverAuthService {
            WHERE "id" = $1 AND "email_verified_at" IS NULL`,
           [emailHolder.id],
         );
-      }
-
-      const profileRes = await client.query(
-        'SELECT 1 FROM "driver_profiles" WHERE "user_id" = $1',
-        [input.userId],
-      );
-      if (profileRes.rowCount) {
-        throw new HttpError(409, 'Driver profile already exists');
       }
 
       const vehicleRes = await client.query<{ default_bag_units: number }>(

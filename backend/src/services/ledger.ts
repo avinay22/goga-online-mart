@@ -17,7 +17,7 @@ export async function postLedger(
      VALUES ($1, 'order', $2, $3) RETURNING "id"`,
     [posting.kind, posting.orderId, posting.key],
   );
-  await client.query(
+  const posted = await client.query(
     `INSERT INTO "ledger_entries" ("txn_id", "account_id", "debit_paise", "credit_paise")
      SELECT $1, "id",
             CASE WHEN "code" = $3 THEN $2::bigint ELSE 0 END,
@@ -25,4 +25,5 @@ export async function postLedger(
      FROM "ledger_accounts" WHERE "code" IN ($3, $4) AND "owner_id" IS NULL`,
     [txn.rows[0]!.id, posting.amountPaise, posting.debit, posting.credit],
   );
+  if(posted.rowCount!==2)throw new Error('Missing payment ledger accounts');
 }

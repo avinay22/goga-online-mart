@@ -3,6 +3,7 @@ import { problemBody, resolveBody, reportsQuery, problemCategories } from '../sr
 import {evidence,returnConfirmation} from '../src/services/recovery.js';
 import * as acct from '../src/routes/accounts.js';
 import { locationSchema } from '../src/routes/availability.js';
+import { pushTokenBody } from '../src/routes/driver-push.js';
 import { z } from 'zod';
 import * as auth from '../src/routes/auth.js';
 import * as driver from '../src/routes/driver.js';
@@ -13,6 +14,7 @@ import { quoteBodySchema } from '../src/routes/quotes.js';
 import { keySchema, orderBodySchema } from '../src/routes/orders.js';
 import * as admin from '../src/routes/admin-auth.js';
 import { page, issue, reason } from '../src/routes/admin-reviews.js';
+import { claimBody, claimKind } from '../src/services/claims.js';
 import { change, editable, deliveryRule, ruleChange, capacityChange, fleetType } from '../src/routes/admin-reporting.js';
 
 const str = z.string(),
@@ -82,6 +84,7 @@ route(
   obj({ expiresInSeconds: n, resendAfterSeconds: n, codeDigits: n }),
   {
     body: auth.requestOtpBodySchema,
+    errors: [403, 503],
     note: 'Use an Indian mobile number. The default purpose is signup.',
   },
 );
@@ -96,6 +99,11 @@ route(
   obj({ userId: id, roles: list(z.enum(['customer', 'seller', 'driver'])) }),
 );
 const driverSession = 'Device session after driver password or PIN login';
+route('put /driver/push-token', 'Register or replace the current approved driver device push token', driverSession,
+  obj({registered:z.literal(true)}), {body:pushTokenBody,example:{token:'ExpoPushToken[synthetic_example_token]'},errors:[403,409,503],
+    note:'Requires an approved active driver, verified email, and password-authenticated current device. Registration is blocked during open offboarding. No token is returned.'});
+route('delete /driver/push-token', 'Unregister push notifications for the current device', device,
+  obj({registered:z.literal(false)}), {errors:[503]});
 route('get /driver/availability', 'Read this device’s driver status', driverSession,
   obj({ status: z.enum(['pending','approved','suspended','removed']), vehicleType: str,
     bagCapacity:n, emailVerified:bool, online:bool, maxAgeSeconds:n }));
@@ -105,6 +113,7 @@ route('put /driver/availability', 'Go online or refresh a current GPS fix', driv
 route('delete /driver/availability', 'Stop sharing location from this device', driverSession, obj({ online: bool }));
 route('post /driver/register', 'Apply as a driver after phone verification', device, ok, {
   body: driver.registerBodySchema,
+  errors: [403],
   note: 'Use 8–128 characters with uppercase, lowercase, a digit and a special character. Exclude your phone digits. Verify your email after registration.',
 });
 route('post /driver/email/verify', 'Confirm the email link', guest, ok, {
@@ -773,6 +782,16 @@ route(
   { query: page.extend({ status: driverStatus.default('pending') }) },
 );
 const issueStatus = z.enum(['open', 'approved', 'rejected', 'resolved']);
+route('get /customer/orders/{id}/claims','Read own item claim eligibility and refund status',device,obj({
+  orderId:id,reportUntil:maybeTime,items:list(obj({id,shopOrderId:id,name:str,quantity:n,unitPricePaise:money,perishable:bool,canClaim:bool})),
+  claims:list(obj({id,itemId:id,kind:claimKind,quantity:n,description:str,status:issueStatus,bearer:nullable,amountPaise:money,
+    approvedQuantity:n.nullable(),createdAt:time,decisionDueAt:time,refundId:id.nullable(),refundStatus:nullable,refundBearer:nullable})),
+}),{errors:[404],note:'Only the order owner. Claim eligibility expires at the configured report window. Amounts are paise strings.'});
+route('post /customer/orders/{id}/claims','Report a missing or damaged delivered item with photo evidence',device,
+  obj({id,status:z.literal('open'),amountPaise:money,decisionDueAt:time}),{body:claimBody,created:true,errors:[404,409],
+  note:'Submit one claim per delivered item line. The server computes the amount from purchased unit price and claimed quantity. JPEG base64 maximum 150 KB. No refund is sent until review.'});
+route('get /admin/issues/{id}/evidence','Read protected claim photo',support,obj({image:str}),
+  {errors:[404],note:'Private JPEG base64; access is audited. No public storage URL.'});
 route(
   'get /admin/issues',
   'List reported problems',
@@ -790,6 +809,15 @@ route(
         has_photo: bool,
         created_at: time,
         decided_at: maybeTime,
+        claim_kind: claimKind.nullable(),
+        claim_qty: n.nullable(),
+        approved_qty: n.nullable(),
+        refund_paise: money.nullable(),
+        decision_due_at: maybeTime,
+        overdue: bool,
+        refund_id: id.nullable(),
+        refund_status: nullable,
+        refund_bearer: nullable,
       }),
     ),
   }),
@@ -799,11 +827,11 @@ route(
   'post /admin/issues/{id}/decision',
   'Record responsibility for an issue',
   fresh,
-  obj({ id, status: str, reason: str, bearer: str.optional() }),
+  obj({ id, status: str, reason: str, bearer: str.optional(), approvedQuantity:n.optional(), refundId:id.optional(), amountPaise:money.optional(), refundBearer:str.optional(),platformFundsDriverFault:z.literal(true).optional() }),
   {
     body: issue,
     output: { id: demoId, status: 'approved', reason: 'Verified incident', bearer: 'seller' },
-    note: 'Approval requires bearer. Rejection omits it. No automatic refund.',
+    note: 'Fresh Super Admin verification. Structured item claims queue exactly one refund after approval, with optional partial approvedQuantity. Driver fault requires explicit platform funding confirmation (no automatic driver deductions). Legacy operational reports remain decision-only. Rejection queues no refund.',
   },
 );
 route(
@@ -873,6 +901,17 @@ route(
   }),
   { query: page },
 );
+route('get /admin/reports/financial-reconciliation','Reconcile internal V1 financial ledger',finance,
+  obj({internalOk:bool,externalBankReconciled:z.literal(false),taxReviewRequired:z.literal(true),
+    checks:obj({emptyTransactions:n,unbalancedTransactions:n,unallocatedCompletedOrders:n,unallocatedRecoveryOrders:n,terminalOrNegativeHolds:n,
+      captureMismatches:n,refundMismatches:n,sellerPaymentMismatches:n,driverEarningMismatches:n,
+      unclassifiedDriverAdjustments:n,legacyDriverPayouts:n,sellerLiabilityMismatches:n,driverAccrualMismatches:n,
+      refundLiabilityMismatch:n,driverBatchLiabilityMismatch:n,orderAllocationMismatches:n,driverBatchJournalMismatches:n,cancelledStatementMismatches:n,claimReservationMismatches:n}),
+    totals:obj({gatewayClearing:money,bankRecordedNet:money,orderHold:money,refundPayable:money,expectedRefundPayable:money,
+      sellerPayable:money,driverAccruedPayable:money,driverBatchedPayable:money,expectedDriverBatchedPayable:money,
+      bookedGst:money,platformFeeIncome:money,commissionIncome:money,deliveryFeeIncome:money,
+      reattemptFeeIncome:money,driverCompensationCost:money,platformClaimCost:money,deliveryContribution:money})}),
+  {note:'Internal ledger only, all amounts integer paise. Historical/unclassified events are flagged; does not certify external bank matching or tax treatment.'});
 route(
   'get /admin/reports/daily',
   'Review daily collections in India time',
@@ -1018,13 +1057,73 @@ route('get /driver/dashboard','Read driver details, performance, earnings, payou
 route('get /driver/history','Read trip history without past delivery addresses',driverSession,list(obj({id,kind:str,status:str,assignedAt:maybeTime,completedAt:maybeTime,reason:nullable,bags:n,earned:money})),{query:page});
 route('post /driver/penalties/{id}/explain','Submit an explanation for a proposed penalty',driverSession,ok,{body:acct.explanation});
 
+import {sellerPreviewQuery} from '../src/routes/seller-preview.js';
+const tally=obj({count:n,amount:money});
+const nextBill=obj({sellerId:id,now:time,cutoff:time,due:time,deliveredBy:time,destinationVerified:bool,billable:tally,waiting:tally,
+  held:tally,deductions:tally,net:money,willBill:bool,
+  orders:list(obj({id,orderId:id,shopName:str,amount:money,deliveredAt:maybeTime,eligibleAt:time,basis:z.enum(['delivery','reattempt','retained_perishable']),billableAmount:money,heldAmount:money,waitingAmount:money,status:z.enum(['billable','waiting','held','partially_held'])}))});
+const nextBillNote='Read only. Shows the next bill: Friday 13:00 IST (due Saturday 10:00) or Tuesday 19:00 IST (due Wednesday 19:00). Billable, waiting and held are remaining amounts, not original order totals. A known dispute holds only its amount; an unallocated or unknown dispute holds the affected balance. A partially held order contributes to both billable and held counts. Waiting amounts are inside the configured claim window. A total that is not positive makes no bill and rolls forward. Amounts are paise strings.';
+route('get /admin/seller-settlements/preview','Preview one seller\'s next bill',finance,nextBill,{query:sellerPreviewQuery,note:nextBillNote});
+import {billsQuery,payBody,failBody} from '../src/routes/seller-bills.js';
+const sellerBill=obj({id,sellerId:id,shops:nullable,cutoff:time,due:time,gross:money,deductions:money,net:money,status:payoutStatus,
+  reference:nullable,paidAt:maybeTime,failureReason:nullable,lines:n,destinationVerified:bool,overdue:bool});
+route('get /admin/seller-bills','List seller bills, overdue first',finance,obj({now:time,bills:list(sellerBill)}),
+  {query:billsQuery,note:'A bill closes Friday 13:00 IST (due Saturday 10:00) or Tuesday 19:00 IST (due Wednesday 19:00). Overdue has no fee. All amounts are paise strings.'});
+const ownerSession='Device session of a signed-in seller; only the shop owner sees bills';
+const statement=obj({id,cutoff:time,due:time,gross:money,deductions:money,net:money,state:z.enum(['paid','due','cancelled']),
+  reference:nullable,paidAt:maybeTime,overdue:bool});
+route('get /seller/bills','List your bills, newest first',ownerSession,obj({bills:list(statement)}),{query:page,note:'A bill closes Friday 13:00 IST (due Saturday 10:00) or Tuesday 19:00 IST (due Wednesday 19:00).'});
+route('get /seller/bills/next','See what your next bill will contain',ownerSession,nextBill,{note:nextBillNote});
+route('get /seller/bills/{id}','One bill with its orders and deductions',ownerSession,
+  obj({id,cutoff:time,due:time,gross:money,deductions:money,net:money,state:z.enum(['paid','due','cancelled']),reference:nullable,
+    paidAt:maybeTime,overdue:bool,lines:list(obj({type:z.enum(['order','refund']),amount:money,orderId:id.nullable(),shopName:nullable,
+      deliveredAt:maybeTime,reason:nullable}))}),{errors:[404]});
+route('get /admin/seller-bills/reconciliation','Check that every seller bill adds up and nothing eligible was missed',finance,
+  obj({now:time,cutoff:time,ok:bool,checks:list(obj({name:str,problems:n})),totals:list(obj({status:payoutStatus,bills:n,net:money}))}),
+  {note:'Read only. ok is true only when every check reports zero problems.'});
+route('post /admin/seller-bills/{id}/pay','Record a bank payment for a seller bill, once',finance,
+  obj({status:z.literal('paid'),net:money,reference:str,repeated:bool}),{body:payBody,errors:[404,409],example:{expectedNet:'100',reference:'UTR123456789'},
+  note:'Fresh verification required. Pay through the bank first. The amount must match the bill, the seller needs a verified payout account, and a reference can be used only once. Repeating the same reference is safe.'});
+route('post /admin/seller-bills/{id}/fail','Mark an unpaid bill as failed; it stays due and can be paid again',finance,
+  obj({status:z.literal('failed'),net:money,reason:str}),{body:failBody,errors:[404,409],note:'Fresh verification required.'});
+route('post /admin/seller-bills/run','Create bills for the latest closed cut-off; repeating it creates nothing twice',finance,
+  obj({cutoff:time,due:time,created:n,failed:n}),{note:'Fresh verification required. The scheduler does this automatically; this is for catching up.'});
 import {prepareBatch,decision as settlementDecision} from '../src/routes/settlements.js';
 const summary={driverId:id,cutoff:time,due:time,gross:money,deductions:money,net:money};
 route('get /admin/driver-settlements','Review driver earnings and simulated batches',finance,obj({
- enabled:bool,now:time,pending:list(obj({...summary,count:n,fingerprint:str})),batches:list(obj({...summary,id,status:payoutStatus,reference:nullable,reason:nullable,paidAt:maybeTime,overdue:bool}))
+ enabled:bool,now:time,pending:list(obj({...summary,count:n,fingerprint:str,destinationVerified:bool,payable:bool})),batches:list(obj({...summary,id,status:payoutStatus,reference:nullable,reason:nullable,paidAt:maybeTime,overdue:bool,destinationVerified:bool,payable:bool}))
 }));
-route('post /admin/driver-settlements','Prepare a simulated driver batch',finance,obj({id,status:str,net:money}),{body:prepareBatch,note:'Fresh verification required. Mock only.'});
-route('post /admin/driver-settlements/{id}/decision','Simulate payment, failure or retry',finance,obj({id,status:str,net:money,reason:nullable}),{body:settlementDecision,note:'Fresh verification required. No money moves.'});
+route('post /admin/driver-settlements','Prepare a simulated driver batch',finance,obj({id,status:str,net:money}),{body:prepareBatch,note:'Fresh admin verification and verified active fictional destination required. Mock only.'});
+route('post /admin/driver-settlements/{id}/decision','Simulate payment, failure or retry',finance,obj({id,status:str,net:money,reason:nullable}),{body:settlementDecision,note:'Fresh admin verification required. Pay rechecks the active fictional destination. No money moves.'});
+
+
+import * as manual from '../src/routes/manual-driver-payouts.js';
+const manualDestination=obj({id,driverId:id,kind:z.enum(['bank','upi']),last4:str,verifiedAt:maybeTime,active:bool});
+const manualState=z.enum(['ready','failed','paid','cancelled','transfer_pending']);
+const manualResult=obj({id,status:manualState,net:money,destinationId:id,reference:nullable,repeated:bool,evidenceReference:str.optional(),reason:str.optional()});
+route('get /driver/payout-destination','Read masked destination and unpaid balance',driverSession,obj({enabled:bool,destination:manualDestination.nullable(),available:money,minimum:money,thresholdReached:bool}));
+route('put /driver/payout-destination','Submit encrypted payout destination for manual finance verification',driverSession,obj({id,kind:z.enum(['bank','upi'])}),{body:manual.driverDestination,example:{previous:null,kind:'bank',holderName:'Test Driver',accountNumber:'000000123456',ifsc:'TEST0000000'},errors:[403,409]});
+route('get /admin/driver-payout-destinations','List active masked payout destinations',finance,list(manualDestination),{query:page,errors:[403]});
+route('get /admin/driver-payout-destinations/{id}/details','Retrieve active destination for fresh Finance review, audited',finance,obj({id,kind:z.enum(['bank','upi']),holderName:str,accountNumber:nullable,upiId:nullable,ifsc:nullable}),{errors:[403,404]});
+route('post /admin/driver-payout-destinations/{id}/decision','Verify ownership manually or reject a destination',finance,obj({id,status:z.enum(['verified','rejected']),reason:str}),{body:manual.destinationDecision,example:{action:'verify',method:'bank_evidence',reference:'EVIDENCE001',confirmedOwner:true,reason:'Ownership checked externally'},errors:[403,404,409]});
+route('get /admin/driver-payouts','Review real driver settlement eligibility and prepared statements',finance,obj({enabled:bool,now:time,minimum:money,pending:list(obj({...summary,count:n,destinationId:id.nullable(),legacy:bool,blocked:bool,eligible:bool})),batches:list(obj({...summary,id,destinationId:id,status:manualState,attempts:n,transferStartedAt:maybeTime,reference:nullable,paidAt:maybeTime,reason:nullable,overdue:bool}))}),{query:page});
+route('post /admin/driver-payouts/run','Prepare eligible daily driver statements; no transfer',finance,obj({created:n,failed:n}),{errors:[403],note:'Automatically scheduled when enabled; fresh Finance can catch up. Eligible net must meet the configured minimum, with an active verified destination and no unresolved/legacy batch.'});
+route('post /admin/driver-payouts/{id}/decision','Reserve, record, fail, retry, cancel or rebind a manual payout',finance,manualResult,{body:manual.payoutDecision,example:{action:'begin',expectedNet:'80000',destinationId:'a6489a7d-f855-4a2f-8552-98fd347b7341'},errors:[403,404,409],note:'Fresh verification and matching statement required. Begin only reserves; pay records an independently completed transfer. No provider calls.'});
+route('get /admin/driver-payouts/reconciliation','Check internal driver statement and ledger integrity',finance,obj({ok:bool,checks:obj({statement:n,ledger:n,destination:n}),legacy:n,wrongKind:n,cancelledMismatches:n,transferPending:n,unbatched:obj({count:n,net:money}),batches:n}),{note:'No bank API: this is internal reconciliation, not independent confirmation of bank transfers.'});
+
+
+import * as offboarding from '../src/routes/driver-offboarding.js';
+const offboardingState=z.enum(['requested','approved','rejected','withdrawn','closed']);
+const offboardingBalance=obj({activeTrips:n,openProblems:n,openPenalties:n,pendingReturns:n,legacy:n,unpaidBatches:n,unbatchedCount:n,unbatchedNet:money});
+const offboardingRow={id,driverId:id,status:offboardingState,requestReason:str,requestedAt:time,decidedAt:maybeTime,decidedBy:id.nullable(),decisionReason:nullable,closedAt:maybeTime,closedBy:id.nullable(),closeReason:nullable};
+const offboardingResult=obj({id,status:offboardingState,reason:str});
+route('get /driver/offboarding','Read your own driver closure request and settlement balance',device,obj({profileStatus:str,latest:obj(offboardingRow).nullable(),balance:offboardingBalance,statements:list(obj({id,status:manualState,net:money,reference:nullable,paidAt:maybeTime,offboardingRequestId:id.nullable()}))}),{errors:[404],note:'Also accessible via the retained customer account after driver profile closure. No destination details.'});
+route('post /driver/offboarding','Request closure and stop new assignments',device,offboardingResult,{body:offboarding.offboardingRequest,errors:[404,409],note:'Existing deliveries continue. Does not delete the customer account or approve a financial transfer.'});
+route('post /driver/offboarding/{id}/withdraw','Withdraw your own unreviewed request',device,offboardingResult,{body:offboarding.offboardingRequest,errors:[404,409]});
+route('get /admin/driver-offboarding','Review driver closure requests and unpaid balance', 'Operations, Finance or Super Admin',list(obj({...offboardingRow,balance:offboardingBalance})),{query:page});
+route('post /admin/driver-offboarding/{id}/decision','Approve or reject an operational closure request',ops,offboardingResult,{body:offboarding.offboardingDecision,errors:[403,404,409],note:'Fresh Operations verification required; approval blocks until trips, problems, penalties and pending returns are resolved.'});
+route('post /admin/driver-offboarding/{id}/final-payout','Prepare a final manual statement for an approved closure',finance,obj({id,status:z.literal('ready'),net:money,destinationId:id,offboardingRequestId:id,reason:str}),{body:manual.finalDriverPayout,errors:[403,404,409],note:'Fresh Finance approval, exact positive balance and verified destination. Explicit below-minimum exception; no transfer is initiated.'});
+route('post /admin/driver-offboarding/{id}/close','Close driver profile after all statements reconcile',finance,obj({id,status:z.literal('closed'),reason:str,unbatchedNet:money,unbatchedCount:n}),{body:manual.closeDriverOffboarding,errors:[403,404,409],note:'Fresh Finance approval, zero unbatched net, no active work or unresolved payouts; customer account and history retained.'});
 
 import * as verification from '../src/routes/verification.js';
 const application=obj({id,name:nullable,emailVerified:bool,status:str,vehicle:str,registration:nullable,motor:bool,version:id,state:str,note:nullable,rating:nullable,ratings:n,completed:n,cancellations:n,

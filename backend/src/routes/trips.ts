@@ -1,5 +1,6 @@
 import { registerEmergency } from './emergency.js';
 import { registerProblems } from './problems.js';
+import {noOpenOffboarding} from './driver-offboarding.js';
 import {currentDocuments} from './availability.js';
 import {tripAction} from '../services/arrival.js';
 import {deadlineSql} from '../services/dispatch.js';
@@ -102,7 +103,7 @@ export function registerTrips(
               `SELECT f.id,f.expires_at AS "expiresAt",t.kind,t.bag_units_total AS bags,t.est_driver_earning_paise AS "payPaise",o.distance_m AS "distanceM"
  FROM trip_offers f JOIN trips t ON t.id=f.trip_id JOIN deliveries de ON de.trip_id=t.id JOIN orders o ON o.id=de.order_id
  JOIN driver_locations_current l ON l.driver_id=f.driver_id
- WHERE f.driver_id=$1 AND ${currentDocuments('f.driver_id','$3')} AND l.session_id=$2 AND l.is_online AND NOT l.is_mock AND l.updated_at<=$3
+ WHERE f.driver_id=$1 AND ${noOpenOffboarding('f.driver_id')} AND ${currentDocuments('f.driver_id','$3')} AND l.session_id=$2 AND l.is_online AND NOT l.is_mock AND l.updated_at<=$3
  AND l.updated_at>$3::timestamptz-(SELECT value::text::integer FROM settings WHERE key='dispatch.location_max_age_seconds')*interval '1 second'
  AND f.status='offered' AND f.expires_at>$3 AND t.status='offered' AND de.status='offered' AND o.status='placed' ORDER BY f.expires_at`,
               [a.userId, a.sessionId, now],

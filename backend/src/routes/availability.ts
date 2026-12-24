@@ -1,3 +1,4 @@
+import { noOpenOffboarding } from './driver-offboarding.js';
 import type { FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
 import { z } from 'zod';
@@ -20,7 +21,7 @@ export const locationSchema = z
 export const currentDocuments = (driver:string,instant:string) =>
  `NOT EXISTS (SELECT FROM driver_documents x WHERE x.driver_id=${driver} AND x.demo_image IS NOT NULL
  AND (x.verified_at IS NULL OR x.expires_on<timezone('Asia/Kolkata',${instant}::timestamptz)::date))`;
-export const onlineSql = `d.status='approved' AND ${currentDocuments('d.user_id','stop')} AND u.is_active AND u.deleted_at IS NULL
+export const onlineSql = `d.status='approved' AND ${noOpenOffboarding('d.user_id')} AND ${currentDocuments('d.user_id','stop')} AND u.is_active AND u.deleted_at IS NULL
  AND u.email_verified_at IS NOT NULL AND l.is_online AND NOT l.is_mock
  AND ds.user_id=d.user_id AND ds.revoked_at IS NULL AND ds.expires_at>stop
  AND ds.password_login_at IS NOT NULL AND l.updated_at > oldest AND l.updated_at <= stop`;
@@ -75,6 +76,10 @@ export function registerAvailability(
       );
       if (!check.rowCount)
         throw new HttpError(403, 'Check driver approval, email verification and document expiry.');
+      // Recheck in a new statement after locking the driver profile.
+      const mayShare=(await client.query(`SELECT ${noOpenOffboarding('$1::uuid')} OR EXISTS
+        (SELECT 1 FROM trips WHERE driver_id=$1 AND status IN ('assigned','in_progress')) AS allowed`,[auth.userId])).rows[0].allowed;
+      if(!mayShare) throw new HttpError(409,'Offboarding is awaiting review; new work is disabled.');
       const now = clock();
       const fix = Date.parse(point.capturedAt);
       if (!Number.isFinite(fix) || fix > now || now - fix >= age * 1000)

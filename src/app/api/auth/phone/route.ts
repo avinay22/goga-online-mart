@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { blockLegacyApi } from "@/lib/nijomart/legacy-api-guard";
 import crypto from "crypto";
 import { z } from "zod";
 import { indianPhoneSchema } from "@/lib/validators/common";
@@ -19,6 +20,8 @@ const phoneLoginSchema = z.object({
 });
 
 export async function GET() {
+  const legacyBlock = blockLegacyApi();
+  if (legacyBlock) return legacyBlock;
   const session = await getWebsiteSession();
   return NextResponse.json({
     authenticated: Boolean(session),
@@ -34,6 +37,8 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
+  const legacyBlock = blockLegacyApi();
+  if (legacyBlock) return legacyBlock;
   try {
     const json = await req.json();
     const parsed = phoneLoginSchema.parse(json);
@@ -147,6 +152,8 @@ export async function POST(req: NextRequest) {
 }
 
 export async function DELETE() {
+  const legacyBlock = blockLegacyApi();
+  if (legacyBlock) return legacyBlock;
   const res = NextResponse.json({ success: true });
   res.cookies.delete(WEBSITE_SESSION_COOKIE);
   res.cookies.delete(SELLER_SESSION_COOKIE);

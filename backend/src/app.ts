@@ -1,9 +1,16 @@
+import {registerSellerPreview} from './routes/seller-preview.js';
+import {registerSellerBills} from './routes/seller-bills.js';
+import {registerSellerStatements} from './routes/seller-statements.js';
+import { registerDriverOffboarding } from './routes/driver-offboarding.js';
+import { registerManualDriverPayouts } from './routes/manual-driver-payouts.js';
 import {registerSettlements} from './routes/settlements.js';
 import {registerAccounts} from './routes/accounts.js';
 import {registerTrips} from './routes/trips.js';
 import { registerAvailability } from './routes/availability.js';
+import { registerDriverPush } from './routes/driver-push.js';
 import { registerReporting } from './routes/admin-reporting.js';
 import { registerReviews } from './routes/admin-reviews.js';
+import { registerClaims } from './routes/claims.js';
 import { registerDashboard } from './routes/admin-dashboard.js';
 import { registerAdminAuth } from './routes/admin-auth.js';
 import { registerSellerOrders } from './routes/seller-orders.js';
@@ -15,6 +22,9 @@ import { ZodError } from 'zod';
 import { HttpError, UsePasswordLoginError } from './errors.js';
 import { createRequireApprovedDriver } from './middleware/auth.js';
 import { RateLimiter } from './middleware/rate-limit.js';
+import { clientRateLimitBucket, verifiedBridgeIp } from './middleware/bridge-ip.js';
+
+declare module 'fastify' { interface FastifyRequest { rateLimitIp: string } }
 import { registerAuthRoutes } from './routes/auth.js';
 import { registerDriverRoutes } from './routes/driver.js';
 import { registerHealthRoutes } from './routes/health.js';
@@ -41,6 +51,7 @@ export interface BuildAppOptions {
   otpPepper: string;
   authTokenPepper: string;
   trustProxy?: boolean;
+  bridgeIpSecret?: string;
   appBaseUrl?: string;
   logLevel?: string;
   smsSender?: SmsSender;
@@ -49,6 +60,7 @@ export interface BuildAppOptions {
   adminTotpKey?: string;
   googleRoutesApiKey?: string;
   paymentGateway?: PaymentGateway;
+  manualDriverPayoutKey?: string;
   nowFn?: () => number;
   registerDocumentation?: (app: FastifyInstance) => void;
   registerExtraRoutes?: (
@@ -68,6 +80,9 @@ export interface BuildAppOptions {
  * Error handling is registered BEFORE CORS so error responses retain CORS headers.
  */
 export async function buildApp(options: BuildAppOptions): Promise<FastifyInstance> {
+  if (options.manualDriverPayoutKey && options.paymentGateway) throw new Error('Manual driver payouts require payment provider off');
+  if (options.bridgeIpSecret && (options.trustProxy || !/^[a-fA-F0-9]{64}$/.test(options.bridgeIpSecret)))
+    throw new Error('Signed bridge IP requires a 64-hex secret and TRUST_PROXY=false');
   const nowFn = options.nowFn ?? (() => Date.now());
   const app = Fastify({
     trustProxy: options.trustProxy ?? false,
@@ -77,6 +92,9 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
         paths: [
           'req.headers.authorization',
           'req.headers.cookie',
+          'req.headers["x-nijomart-client-ip"]',
+          'req.headers["x-nijomart-client-ts"]',
+          'req.headers["x-nijomart-client-signature"]',
           'req.body.email',
           'req.body.newPassword',
           'req.body.phone',
@@ -84,10 +102,20 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
           'req.body.code',
           'req.body.password',
           'req.body.pin',
+          'req.body.image',
+            'req.body.holderName',
+            'req.body.accountNumber',
+            'req.body.upiId',
         ],
         censor: '[REDACTED]',
       },
     },
+  });
+
+  // Private/API responses must not be retained by browsers or shared proxies.
+  // Catalogue is also freshness-sensitive; apply the safe default to all API paths.
+  app.addHook('onSend', async (_request, reply) => {
+    reply.header('Cache-Control', 'no-store');
   });
 
   // 1. Register error handler BEFORE CORS so 401/403/429/500 responses preserve CORS headers.
@@ -158,7 +186,9 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   );
   const rateLimiter = new RateLimiter(options.pool, settings, options.authTokenPepper, nowFn);
 
+  app.decorateRequest('rateLimitIp','');
   app.addHook('onRequest', async (request, reply) => {
+    request.rateLimitIp = clientRateLimitBucket(verifiedBridgeIp(request,options.bridgeIpSecret,nowFn()) ?? request.ip);
     if (
       request.method === 'OPTIONS' ||
       (options.registerDocumentation && request.routeOptions.url?.startsWith('/docs')) ||
@@ -175,10 +205,17 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   registerAdminAuth(app, options.pool, options.authTokenPepper, options.adminTotpKey, nowFn);
   registerDashboard(app, options.pool, options.authTokenPepper, nowFn, settings);
   registerAvailability(app, options.pool, options.authTokenPepper, nowFn, settings);
+  registerDriverPush(app, options.pool, options.authTokenPepper, nowFn);
   registerTrips(app,options.pool,options.authTokenPepper,nowFn,options.otpPepper);
   registerAccounts(app,options.pool,options.authTokenPepper,nowFn,options.paymentGateway?.name === "mock" && process.env.NODE_ENV !== "production");
   registerReviews(app, options.pool, options.authTokenPepper, nowFn);
+  registerClaims(app, options.pool, options.authTokenPepper, nowFn);
+  registerSellerPreview(app, options.pool, options.authTokenPepper, nowFn);
+  registerSellerBills(app, options.pool, options.authTokenPepper, nowFn);
+  registerSellerStatements(app, options.pool, options.authTokenPepper, nowFn);
   registerSettlements(app, options.pool, options.authTokenPepper, nowFn, options.paymentGateway?.name === "mock" && process.env.NODE_ENV !== "production");
+  registerDriverOffboarding(app, options.pool, options.authTokenPepper, nowFn);
+  registerManualDriverPayouts(app, options.pool, options.authTokenPepper, nowFn, options.manualDriverPayoutKey);
   registerReporting(app, options.pool, options.authTokenPepper, nowFn);
   registerHealthRoutes(app, options.pool);
   registerAuthRoutes(app, {

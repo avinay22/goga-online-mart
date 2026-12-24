@@ -1,6 +1,7 @@
 import type {Pool,PoolClient} from 'pg';
 import {transaction,conflict} from './dispatch.js';
 import {postLedger} from './ledger.js';
+import {accrueDriverEarning,allocateRecoveredOrder} from './financial-ledger.js';
 import {SettingsService} from './settings.js';
 import {windowsOn,windowRules} from './windows.js';
 import {z} from 'zod';
@@ -47,8 +48,9 @@ export async function closeAttempt(c:PoolClient,id:string,input:z.infer<typeof e
   await c.query("UPDATE deliveries SET status='failed' WHERE id=$1",[a.delivery_id]);
   await c.query("UPDATE trips SET status='completed',completed_at=$2 WHERE id=$1",[a.trip_id,now]);
   await c.query("DELETE FROM delivery_otps WHERE delivery_id=$1",[a.delivery_id]);
-  await c.query(`INSERT INTO driver_earnings(driver_id,delivery_attempt_id,trip_id,kind,amount_paise,created_at)
-    VALUES($1,$2,$3,'delivery',$4,$5)`,[a.driver_id,id,a.trip_id,a.driver_earning_paise,now]);
+  const earning=(await c.query(`INSERT INTO driver_earnings(driver_id,delivery_attempt_id,trip_id,kind,amount_paise,created_at)
+    VALUES($1,$2,$3,'delivery',$4,$5) RETURNING id`,[a.driver_id,id,a.trip_id,a.driver_earning_paise,now])).rows[0];
+  await accrueDriverEarning(c,earning.id);
   return {...input,kind:a.failure_kind,priorStatus:a.status,driverId:a.driver_id,orderId:a.order_id,driverPay:a.driver_earning_paise,retryUntil:updated.rows[0].retry_until};
 }
 
@@ -143,5 +145,6 @@ export async function recoverReturns(pool:Pool,clock=Date.now){
       await c.query("UPDATE shop_orders SET status='cancelled' WHERE order_id=$1 AND status='picked_up'",[a.order_id]);
     }
     await c.query('UPDATE delivery_attempts SET resolved_at=$2 WHERE id=$1',[a.id,now]);
+    if(!a.retry_paid_at) await allocateRecoveredOrder(c,a.order_id,now);
   }).catch(err=>console.error('Return resolution failed',r.id,err));
 }

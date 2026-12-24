@@ -20,7 +20,7 @@
 | 12 | 4 | OpenAPI | [OpenAPI 3.1, local Swagger UI and TypeScript client generation](../backend/OPENAPI.md) implemented. |
 | 13 | 4 | Web integration | [Local Stage 4G flows](../CONNECTED.md) tested with synthetic data. Cashfree sandbox validation remains open. |
 | 14 | 5 | Driver client | [Driver desk](../driver-app/README.md) covers availability, offers, pickup, delivery code and earnings. Native device checks remain. |
-| 15 | 5, 6 | Dispatch and batching | Single-order dispatch tested. Multi-order batching and detour checks remain. |
+| 15 | 5, 6 | Dispatch and batching | Single-order dispatch and scheduled pair previews tested. Live batching remains disabled. |
 | 16 | 6, 7 | Rewards and settlements | Verify limits, claims and a complete payout cycle against the ledger. |
 | 17 | 8 | End-to-end verification | Rehearse success, partial rejection, lost callback and failed delivery. |
 | 18 | 8 | Gogamukh pilot | Pending operational review, approved live provider and launch decision. |
@@ -31,7 +31,7 @@ Run the four-account rehearsal with `npm --prefix backend test -- tests/seller-o
 
 Before enabling batching, rehearse the client flow with separate sessions. Verify real foreground GPS, stale fixes, offline/reconnect and shop arrival on a phone. Check the seller, driver, admin and customer recovery controls, including calls, returns and a paid retry. Keep emergency escalation and native notifications on the Stage 5 checklist.
 
-### Stage 6A and 6B ? Scheduled pairs and capacity
+### Stage 6A and 6B - Scheduled pairs and capacity
 
 Start with a read-only comparison. Use two paid, ready orders with overlapping delivery windows and nearby shops. Keep on-demand and hot-food trips separate. Do not create offers or change assignments during evaluation.
 
@@ -45,13 +45,13 @@ Start with a read-only comparison. Use two paid, ready orders with overlapping d
 
 Live batching stays off. Run `npm --prefix backend run batch:preview` with a migrated local development database. The simulator accepts exactly two orders. The lower of `dispatch.preview_max_orders` and the legacy `batch.max_orders` applies, with a hard ceiling of two. Set the preview limit to one to reject pairs. Check one unit per ordinary order, combined packed weight, handling and vehicle range. Heavy orders that exceed single-trip capacity require manual arrangements and customer approval.
 
-### Stage 6E?6H ? Pilot preview rules
+### Stage 6E to 6H - Pilot preview rules
 
-Use scheduled orders only. Exclude hot food and on-demand orders. Include approach distance, service and waiting in time estimates. Keep the 10-minute detour and 45-minute carrying limits. The preview applies no discount and creates no offers or payments. Defer 6C, 6D and 6I.
+Use scheduled orders only. Exclude hot food and on-demand orders. Include approach distance, service and waiting in time estimates. The preview enforces a maximum 10-minute detour and 45 minutes of carrying time even if legacy settings are higher. Lower settings still apply. The preview applies no discount and creates no offers or payments. Defer 6C, 6D and 6I.
 
-### Stage 6J ? Load and concurrency
+### Stage 6J - Load and concurrency
 
-Run concurrent preview evaluations with independent eligibility and capacity inputs. Check that invalid cases cannot change other results. Before any future live rollout, recheck assignment, stock, driver location and capacity in one transaction. Adapt single-delivery trip assumptions before enabling shared offers. Test two drivers racing for the same batch, a late seller, a rejected pickup and one unavailable customer while the remaining deliveries continue. Verify one code and one settlement record per eligible attempt. Any live rollout or increase beyond pairs needs a separate decision.
+The preview tests cover 500 concurrent evaluations, the weight boundary, time ceilings and changing order readiness or assignment. These are simulation checks only. Before any future live rollout, recheck assignment, stock, driver location and capacity in one transaction. Adapt single-delivery trip assumptions before enabling shared offers. Test two drivers racing for the same batch, a late seller, a rejected pickup and one unavailable customer while the remaining deliveries continue. Verify one code and one settlement record per eligible attempt. Any live rollout or increase beyond pairs needs a separate decision.
 
 ## Release checks
 

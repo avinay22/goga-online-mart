@@ -8,8 +8,10 @@ import { createScratchDatabase, type ScratchDatabase } from './helpers/db.js';
 
 class CapturingSmsSender implements SmsSender {
   public sent: Array<{ phone: string; code: string }> = [];
+  public fail = false;
 
   async sendOtp(phone: string, code: string): Promise<void> {
+    if (this.fail) throw new HttpError(503, 'SMS delivery unavailable');
     this.sent.push({ phone, code });
   }
 }
@@ -217,6 +219,66 @@ describe('Phone OTP auth flow (real Postgres)', () => {
     });
     expect(sixthRes.statusCode).toBe(401);
     expect(sixthRes.json()).toEqual({ error: 'Unauthorized' });
+  });
+
+  it('returns identical OTP request and invalid-code responses for registered and unknown phones', async () => {
+    const known = '+919876543220';
+    const unknown = '+919876543221';
+    await db.pool.query('INSERT INTO "users" ("phone", "phone_verified_at") VALUES ($1, $2)', [known, new Date(nowMs)]);
+    for (const purpose of ['signup', 'new_device', 'driver_register']) {
+      const request = (phone: string) => app.inject({ method: 'POST', url: '/auth/otp/request', payload: { phone, purpose } });
+      const a = await request(known);
+      const b = await request(unknown);
+      expect(a.statusCode).toBe(200);
+      expect(b.statusCode).toBe(a.statusCode);
+      expect(b.json()).toEqual(a.json());
+      const verify = (phone: string) => {
+        const actual = sms.sent.filter(entry => entry.phone === phone).at(-1)!.code;
+        return app.inject({ method: 'POST', url: '/auth/otp/verify',
+          payload: { phone, purpose, code: actual === '000000' ? '999999' : '000000', deviceId: 'generic-test' } });
+      };
+      const x = await verify(known);
+      const y = await verify(unknown);
+      expect(x.statusCode).toBe(401);
+      expect(y.statusCode).toBe(x.statusCode);
+      expect(y.json()).toEqual(x.json());
+      nowMs += 31_000;
+    }
+  });
+
+  it('invalidates superseded OTPs and does not revive them after the latest code is used', async () => {
+    const phone = '+919876543222';
+    const request = () => app.inject({ method: 'POST', url: '/auth/otp/request', payload: { phone } });
+    const verify = (code: string) => app.inject({ method: 'POST', url: '/auth/otp/verify',
+      payload: { phone, code, deviceId: 'replacement-test' } });
+    expect((await request()).statusCode).toBe(200);
+    const old = sms.sent.at(-1)!.code;
+    nowMs += 31_000;
+    expect((await request()).statusCode).toBe(200);
+    const latest = sms.sent.at(-1)!.code;
+    const prior = await db.pool.query('SELECT consumed_at FROM otp_challenges WHERE phone=$1 ORDER BY sent_at ASC', [phone]);
+    expect(prior.rows[0]?.consumed_at).not.toBeNull();
+    if (old !== latest) expect((await verify(old)).statusCode).toBe(401);
+    expect((await verify(latest)).statusCode).toBe(200);
+    expect((await verify(old)).statusCode).toBe(401);
+    expect((await verify(latest)).statusCode).toBe(401);
+  });
+
+  it('rolls back a failed SMS delivery without consuming the previous OTP or quota', async () => {
+    const phone = '+919876543223';
+    const request = () => app.inject({ method: 'POST', url: '/auth/otp/request', payload: { phone } });
+    expect((await request()).statusCode).toBe(200);
+    const previous = sms.sent.at(-1)!.code;
+    nowMs += 31_000;
+    sms.fail = true;
+    const failed = await request();
+    expect(failed.statusCode).toBe(503);
+    expect(failed.json()).toEqual({ error: 'SMS delivery unavailable' });
+    const rows = await db.pool.query('SELECT consumed_at FROM otp_challenges WHERE phone=$1', [phone]);
+    expect(rows.rowCount).toBe(1);
+    expect(rows.rows[0]?.consumed_at).toBeNull();
+    expect((await app.inject({ method: 'POST', url: '/auth/otp/verify',
+      payload: { phone, code: previous, deviceId: 'delivery-failure' } })).statusCode).toBe(200);
   });
 
   it('normalizes phone formats to +91XXXXXXXXXX, shares one hourly limit and user row, and rejects invalid numbers', async () => {

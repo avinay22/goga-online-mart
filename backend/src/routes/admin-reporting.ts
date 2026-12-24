@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { adminGuard } from '../middleware/admin.js';
 import { HttpError } from '../errors.js';
 import { auditedChange, page } from './admin-reviews.js';
+import { reconcileFinancialLedger } from '../services/financial-ledger.js';
 
 const grams = z.number().int().positive().max(2147483647);
 export const deliveryRule = z.discriminatedUnion('deliveryClass', [
@@ -19,7 +20,7 @@ export const capacityChange = z.object({
   expected: grams, value: grams, reason: z.string().trim().min(5).max(500),
 }).strict();
 
-const editable = z.enum(['orders.slot_max_days_ahead', 'windows.cutoff_minutes']);
+const editable = z.enum(['orders.slot_max_days_ahead', 'windows.cutoff_minutes', 'payout.driver_minimum_paise']);
 const change = z
   .object({
     expected: z.number().int().positive(),
@@ -87,7 +88,7 @@ export function registerReporting(
   app.patch('/admin/settings/:key', sensitive, async (req) => {
     const { key } = z.object({ key: editable }).parse(req.params);
     const body = change.parse(req.body);
-    const bounds = key === 'orders.slot_max_days_ahead' ? ([1, 7] as const) : ([15, 180] as const);
+    const bounds = key === 'orders.slot_max_days_ahead' ? ([1, 7] as const) : key === 'payout.driver_minimum_paise' ? ([1, 10000000] as const) : ([15, 180] as const);
     z.number().min(bounds[0]).max(bounds[1]).parse(body.value);
     return auditedChange(
       pool,
@@ -115,6 +116,10 @@ export function registerReporting(
         )
       ).rows,
     };
+  });
+  app.get('/admin/reports/financial-reconciliation', finance, async (_req,reply) => {
+    reply.header('Cache-Control','private, no-store');
+    return reconcileFinancialLedger(pool);
   });
   app.get('/admin/reports/daily', finance, async (req) => {
     const { date } = z
@@ -192,9 +197,16 @@ export function registerReporting(
       rows: [payout],
     } = await pool.query(
       `SELECT p.id,kind,owner_user_id,cutoff_at,gross_paise,deductions_paise,net_paise,status,paid_at,
- (SELECT coalesce(sum(amount_paise),0)::text FROM payout_lines WHERE payout_id=p.id) AS lines_total_paise,
+ (SELECT coalesce(sum(amount_paise),0)::text FROM (
+    SELECT amount_paise FROM payout_lines WHERE payout_id=p.id
+    UNION ALL SELECT amount_paise FROM cancelled_driver_payout_lines WHERE payout_id=p.id AND p.manual_driver AND p.status='cancelled'
+ ) all_lines) AS lines_total_paise,
  ARRAY(SELECT json_build_object('refType',ref_type,'refId',ref_id,'amountPaise',amount_paise::text)
- FROM payout_lines WHERE payout_id=p.id ORDER BY id LIMIT $2 OFFSET $3) AS lines
+ FROM (
+    SELECT id,ref_type,ref_id,amount_paise FROM payout_lines WHERE payout_id=p.id
+    UNION ALL SELECT id,'driver_earning',earning_id,amount_paise FROM cancelled_driver_payout_lines
+      WHERE payout_id=p.id AND p.manual_driver AND p.status='cancelled'
+ ) all_lines ORDER BY id LIMIT $2 OFFSET $3) AS lines
  FROM payouts p WHERE p.id=$1`,
       [id, limit, offset],
     );
