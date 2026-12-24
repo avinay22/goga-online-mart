@@ -25,7 +25,7 @@
 | Phase | Scope | Status |
 |---|---|---|
 | 1 | Password policy and account-wide guessing guard | Built (`0d24aae`) |
-| 1 | Scoped sessions (migration 44) | Next build step |
+| 1 | Scoped sessions (migration 44) | Built (Checkpoint 3) |
 | 1 | Operator onboarding, activation, revoke, seller ID login (migrations 43, 45) | After scoped sessions |
 | 2 | WhatsApp recovery (section 5.2) | Later |
 | 3 | Email reset, phone disputes and number release (5.3), multi-shop selection (3.2), durable counters | Later |
@@ -104,9 +104,18 @@ Use stable user membership `shop_members` (owner/manager/staff as already permit
 Known gaps:
 
 1. Thresholds are defaults in code, not database settings as first specified.
-2. The known-device check does not exclude revoked or expired sessions. Checkpoint 3 should exclude revoked ones and decide on expired ones.
+2. Since Checkpoint 3 a revoked session is no longer a known device. An expired one still is.
 3. Counters are in memory and reset on restart. Single replica only; durable counters are Phase 3.
 4. Seller and driver sign-in must reuse the same guard when built.
+
+### 4.1 Scoped sessions as built (Checkpoint 3)
+
+- `device_sessions.audience` is customer, seller or driver; unique per user, audience and device.
+- `/seller/*` needs seller, `/driver/*` needs driver, every other guarded route needs customer. `/auth/me`, `/auth/logout`, `/account/profile`, `/account/sessions` and the two admin enrolment routes accept any audience.
+- OTP sign-in gives customer unless it asks for seller; `driver_register` gives driver. This stays until operator onboarding replaces OTP sign-in.
+- Upgrade: driver password sessions become driver; old OTP sessions of people with a shop or driver profile are revoked.
+- Driver password reset still revokes all of that user's sessions; scoping it belongs to Phase 2.
+- The web still has one device cookie, so signing in to another panel replaces the previous sign-in in that browser. Separate cookies are a frontend task.
 
 ## 5. Account matching, recovery and adding customer login
 

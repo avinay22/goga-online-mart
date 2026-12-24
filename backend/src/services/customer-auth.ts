@@ -59,7 +59,8 @@ export class CustomerAuthService {
   private async knownDevice(userId: string, deviceId: string, deviceToken: string | undefined) {
     if (!deviceToken) return false;
     return (await this.pool.query(`SELECT 1 FROM device_sessions ds JOIN customer_auth_devices cd ON cd.session_id=ds.id
-      WHERE ds.user_id=$1 AND ds.device_id_hash=$2 AND cd.device_key_hash=$3`,
+      WHERE ds.user_id=$1 AND ds.device_id_hash=$2 AND cd.device_key_hash=$3
+      AND ds.audience='customer' AND ds.revoked_at IS NULL`,
       [userId, this.deviceId(deviceId), this.deviceKey(deviceToken)])).rowCount! > 0;
   }
   /** One audit row per phone (hashed) per IST day when the daily guessing limit is reached. */
@@ -146,7 +147,7 @@ export class CustomerAuthService {
     const session = (await c.query<{id:string}>(`INSERT INTO device_sessions
       (user_id,device_id_hash,refresh_hash,last_seen_at,expires_at)
       VALUES($1,$2,$3,$4,$5)
-      ON CONFLICT(user_id,device_id_hash) DO UPDATE SET refresh_hash=excluded.refresh_hash,
+      ON CONFLICT(user_id,audience,device_id_hash) DO UPDATE SET refresh_hash=excluded.refresh_hash,
       last_seen_at=excluded.last_seen_at,expires_at=excluded.expires_at,revoked_at=NULL,password_login_at=NULL,
       pin_failed_count=0,pin_locked_until=NULL RETURNING id`,
       [u.id,deviceHash,hmacSha256Hex(this.pepper,token),new Date(this.clock()),expires])).rows[0]!;
@@ -239,7 +240,7 @@ export class CustomerAuthService {
         ds.device_id_hash,ds.expires_at,cd.pin_hash,cd.pin_failures
         FROM customer_auth_devices cd JOIN device_sessions ds ON ds.id=cd.session_id
         JOIN users u ON u.id=ds.user_id JOIN customer_auth_accounts a ON a.user_id=u.id
-        WHERE cd.device_key_hash=$1 AND ds.revoked_at IS NULL AND ds.expires_at>$2
+        WHERE cd.device_key_hash=$1 AND ds.audience='customer' AND ds.revoked_at IS NULL AND ds.expires_at>$2
         AND u.is_active AND u.deleted_at IS NULL FOR UPDATE OF cd,ds`,[key,new Date(this.clock())])).rows[0];
       if (!d || d.pin_failures>=MAX_FAILURES) {await verifyDummyCredential(input.pin);return denied();}
       if (!await verifyCredential(d.pin_hash,this.pinSecret(d.device_id_hash,input.pin))) {

@@ -297,9 +297,9 @@ export class DriverAuthService {
       await client.query(
         `INSERT INTO "device_sessions"
            ("user_id", "device_id_hash", "refresh_hash", "last_seen_at", "expires_at",
-            "revoked_at", "password_login_at", "pin_failed_count", "pin_locked_until")
-         VALUES ($1, $2, $3, $4, $5, NULL, $4, 0, NULL)
-         ON CONFLICT ("user_id", "device_id_hash") DO UPDATE
+            "revoked_at", "password_login_at", "pin_failed_count", "pin_locked_until", "audience")
+         VALUES ($1, $2, $3, $4, $5, NULL, $4, 0, NULL, 'driver')
+         ON CONFLICT ("user_id", "audience", "device_id_hash") DO UPDATE
            SET "refresh_hash" = EXCLUDED."refresh_hash",
                "last_seen_at" = EXCLUDED."last_seen_at",
                "expires_at" = EXCLUDED."expires_at",
@@ -477,7 +477,7 @@ export class DriverAuthService {
         `SELECT "id", "password_login_at", "pin_failed_count", "pin_locked_until",
                 "expires_at", "revoked_at"
          FROM "device_sessions"
-         WHERE "user_id" = $1 AND "device_id_hash" = $2
+         WHERE "user_id" = $1 AND "device_id_hash" = $2 AND "audience" = 'driver'
          FOR UPDATE`,
         [user.id, deviceHash],
       );

@@ -28,6 +28,7 @@ export interface VerifyOtpInput {
   code: string;
   deviceId: string;
   fullName?: string | undefined;
+  audience?: 'customer' | 'seller' | undefined;
 }
 
 export interface VerifyOtpResult {
@@ -229,14 +230,15 @@ export class OtpService {
 
       await client.query(
         `INSERT INTO "device_sessions"
-           ("user_id", "device_id_hash", "refresh_hash", "last_seen_at", "expires_at", "revoked_at")
-         VALUES ($1, $2, $3, $4, $5, NULL)
-         ON CONFLICT ("user_id", "device_id_hash") DO UPDATE
+           ("user_id", "device_id_hash", "refresh_hash", "last_seen_at", "expires_at", "revoked_at", "audience")
+         VALUES ($1, $2, $3, $4, $5, NULL, $6)
+         ON CONFLICT ("user_id", "audience", "device_id_hash") DO UPDATE
            SET "refresh_hash" = EXCLUDED."refresh_hash",
                "last_seen_at" = EXCLUDED."last_seen_at",
                "expires_at" = EXCLUDED."expires_at",
                "revoked_at" = NULL, "password_login_at" = NULL`,
-        [user.id, deviceIdHash, refreshHash, nowDate, sessionExpiresAt],
+        [user.id, deviceIdHash, refreshHash, nowDate, sessionExpiresAt,
+          input.purpose === 'driver_register' ? 'driver' : input.audience ?? 'customer'],
       );
 
       await client.query('COMMIT');

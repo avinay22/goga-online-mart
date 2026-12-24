@@ -37,7 +37,7 @@ async function world() {
   };
   const token = async (userId: string) => {
     const t = generateOpaqueToken();
-    await q(`INSERT INTO device_sessions(user_id,device_id_hash,refresh_hash,expires_at) VALUES($1,'d',$2,$3)`,
+    await q(`INSERT INTO device_sessions(user_id,device_id_hash,refresh_hash,expires_at,audience) VALUES($1,'d',$2,$3,'seller')`,
       [userId, hmacSha256Hex(PEPPER, t), new Date('2027-12-01T00:00:00Z')]);
     return { authorization: 'Bearer ' + t };
   };

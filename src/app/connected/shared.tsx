@@ -171,7 +171,7 @@ export function Connected({ children }: { children: React.ReactNode }) {
     </Device.Provider>
   );
 }
-export function Login({purpose="signup"}:{purpose?:"signup"|"driver_register"}={}) {
+export function Login({purpose="signup",audience}:{purpose?:"signup"|"driver_register";audience?:"seller"}={}) {
   const { refresh } = useDevice();
   const [digits, setDigits] = useState(6);
   const [phone, setPhone] = useState("");
@@ -198,7 +198,7 @@ export function Login({purpose="signup"}:{purpose?:"signup"|"driver_register"}={
           }
           await read(
             api.POST("/auth/otp/verify", {
-              body: { phone, code: field(data, "code"), deviceId, purpose },
+              body: { phone, code: field(data, "code"), deviceId, purpose, audience },
             }),
           );
           refresh();

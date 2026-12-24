@@ -19,7 +19,7 @@ describe('driver statement cancel, suspended drivers, IFSC input (real Postgres,
     const uid=(await db.pool.query("INSERT INTO users(phone,email,email_verified_at,full_name) VALUES($1,$2,$3,'Fixture driver') RETURNING id",[phone,phone.slice(-10)+'@example.invalid',new Date(now)])).rows[0].id;
     await db.pool.query("INSERT INTO driver_profiles(user_id,vehicle_type,bag_capacity_units,status) VALUES($1,'cycle',1,'approved')",[uid]);
     const token=generateOpaqueToken();
-    await db.pool.query("INSERT INTO device_sessions(user_id,device_id_hash,refresh_hash,password_login_at,expires_at) VALUES($1,'fixture',$2,$3,$4)",[uid,hmacSha256Hex(PEPPER,token),new Date(now),new Date(now+86400000)]);
+    await db.pool.query("INSERT INTO device_sessions(user_id,device_id_hash,refresh_hash,password_login_at,expires_at,audience) VALUES($1,'fixture',$2,$3,$4,'driver')",[uid,hmacSha256Hex(PEPPER,token),new Date(now),new Date(now+86400000)]);
     return {uid,token};
   }
   const options=()=>({pool:db.pool,authTokenPepper:PEPPER,otpPepper:'fixture-otp-pepper-0123456789',corsOrigin:'http://localhost:3000',nowFn:()=>now,logLevel:'silent'});

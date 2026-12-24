@@ -2898,6 +2898,7 @@ purpose?: "signup" | "new_device" | "driver_register";
 code: string;
 deviceId: string;
 fullName?: string;
+audience?: "customer" | "seller";
 };
 };
 };
