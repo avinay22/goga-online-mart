@@ -1,4 +1,6 @@
 "use client";
+import Link from "next/link";
+import "./driver.css";
 import {Register,VerifyEmail,Verification} from "./verification";
 import {Dashboard} from "./dashboard";
 
@@ -176,9 +178,23 @@ export default function DriverPreview() {
   const [registered,setRegistered]=useState(false);
   const task = useAction();
   return (
-    <section className="panel stack" style={{ maxWidth: 480, margin: "1rem auto" }}>
-      <small>LOCAL TEST · BROWSER PREVIEW</small>
-      <h1>Driver desk</h1>
+    <div className="nj-driver">
+      <header className="nj-driver-top">
+        <div className="nj-driver-top-inner">
+          <Link href="/" className="nj-driver-brand" aria-label="NijoMart home">
+            <strong>NijoMart</strong>
+            <span>Gogamukh · Delivery Partner</span>
+          </Link>
+          <Link href="/" className="nj-driver-back">
+            Back to market
+          </Link>
+        </div>
+      </header>
+      <div className="nj-driver-awning" aria-hidden="true" />
+      <main className="nj-driver-main">
+        <section className="nj-driver-card stack">
+          <span className="nj-driver-pill">Driver Desk</span>
+          <h1>Deliver with NijoMart</h1>
       {!user&&<details><summary>New driver · verify phone</summary><Login purpose="driver_register"/></details>}
       {!user&&<VerifyEmail done={refresh}/>}
       {registered&&user&&<p>Check the backend terminal for your mock email link. Verify below, then sign out and sign in with your driver password.</p>}
@@ -229,7 +245,12 @@ export default function DriverPreview() {
           <button disabled={task.busy}>{task.busy ? "Signing in…" : "Sign in as driver"}</button>
         </form>
       )}
-    </section>
+        </section>
+      </main>
+      <footer className="nj-driver-foot">
+        NijoMart · Gogamukh, Dhemaji, Assam
+      </footer>
+    </div>
   );
 }
 

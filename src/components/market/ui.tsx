@@ -313,7 +313,7 @@ export function SiteFooter() {
         <nav className="nj-foot-join" aria-label="Work with us">
           <h2>Work with us</h2>
           <Link href="/seller/login"><Icon name="basket" /><span><strong>Sell on NijoMart</strong>For shop owners</span><Icon name="next" /></Link>
-          <Link href="/driver/onboarding"><Icon name="pin" /><span><strong>Deliver with us</strong>For delivery partners</span><Icon name="next" /></Link>
+          <Link href="/connected/driver"><Icon name="pin" /><span><strong>Deliver with us</strong>For delivery partners</span><Icon name="next" /></Link>
         </nav>
       </div>
       <p className="nj-wrap nj-foot-end">© 2026 NijoMart. Made in Gogamukh.</p>
