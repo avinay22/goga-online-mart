@@ -192,6 +192,22 @@ head?: never;
 patch?: never;
 trace?: never;
 };
+"/admin/auth-throttle/clear": {
+parameters: {
+query?: never;
+header?: never;
+path?: never;
+cookie?: never;
+};
+get?: never;
+put?: never;
+post: operations["postAdminAuthThrottleClear"];
+delete?: never;
+options?: never;
+head?: never;
+patch?: never;
+trace?: never;
+};
 "/driver/push-token": {
 parameters: {
 query?: never;
@@ -2990,6 +3006,7 @@ phone: string;
 password: string;
 deviceId: string;
 pin?: string;
+deviceToken?: string;
 };
 };
 };
@@ -3176,6 +3193,42 @@ ok: true;
 401: components["responses"]["Error401"];
 403: components["responses"]["Error403"];
 404: components["responses"]["Error404"];
+409: components["responses"]["Error409"];
+429: components["responses"]["Error429"];
+500: components["responses"]["Error500"];
+};
+};
+postAdminAuthThrottleClear: {
+parameters: {
+query?: never;
+header?: never;
+path?: never;
+cookie?: never;
+};
+requestBody: {
+content: {
+"application/json": {
+identifier: string;
+reason: string;
+};
+};
+};
+responses: {
+200: {
+headers: {
+[name: string]: unknown;
+};
+content: {
+"application/json": {
+id: string;
+cleared: boolean;
+reason: string;
+};
+};
+};
+400: components["responses"]["Error400"];
+401: components["responses"]["Error401"];
+403: components["responses"]["Error403"];
 409: components["responses"]["Error409"];
 429: components["responses"]["Error429"];
 500: components["responses"]["Error500"];

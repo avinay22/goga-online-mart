@@ -61,6 +61,11 @@ export const routes = [
     "AdminBearer"
   ],
   [
+    "POST",
+    "/admin/auth-throttle/clear",
+    "AdminBearer"
+  ],
+  [
     "PUT",
     "/driver/push-token",
     "DeviceBearer"

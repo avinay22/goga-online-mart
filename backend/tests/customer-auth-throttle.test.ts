@@ -11,7 +11,7 @@ vi.mock('../src/services/credentials.js',async(importOriginal)=>{
 });
 
 const secret='ab'.repeat(32);
-const phone='+919876542111',password='A unique synthetic password phrase!',pin='4286';
+const phone='+919876542111',password='A unique synthetic password phrase 7!',pin='4286';
 const body={phone,confirmPhone:phone,fullName:'Test customer',password,pin,deviceId:'owner-browser'};
 const registerRoute='/auth/customer/register',loginRoute='/auth/customer/login';
 describe('customer authentication abuse controls',()=>{

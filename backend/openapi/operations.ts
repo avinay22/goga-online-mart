@@ -105,7 +105,7 @@ route('post /auth/customer/register','Register a prepaid-only customer without S
   body:customerAuth.customerRegisterBody,example:{phone:'+919876541221',confirmPhone:'+919876541221',fullName:'Synthetic Customer',password:'Example long password phrase',pin:'4286',deviceId:'example-device-id'},created:true,errors:[409],
   note:'Both normalized phone entries must match. New account only; cannot overwrite existing identity. Phone verification is optional for prepaid orders.'});
 route('post /auth/customer/login','Sign in with customer password',guest,customerSession,{
-  body:customerAuth.customerLoginBody,example:{phone:'+919876541221',password:'Example long password phrase',deviceId:'example-device-id'},errors:[401],note:'Supply a new four-digit PIN only to enable quick login on this device.'});
+  body:customerAuth.customerLoginBody,example:{phone:'+919876541221',password:'Example long password phrase',deviceId:'example-device-id'},errors:[401],note:'Supply a new four-digit PIN only to enable quick login on this device. The web bridge adds the trusted-device secret automatically; devices that never signed in are slowed after repeated wrong passwords.'});
 route('post /auth/customer/login/pin','Quick login with trusted device secret and MPIN',guest,customerSession,{
   body:customerAuth.customerPinBody,example:{deviceToken:'A'.repeat(43),pin:'4286'},errors:[401],note:'Device secret and session token rotate; never use a public device ID as a PIN credential.'});
 route('get /auth/customer/status','Read current customer mobile verification status',device,customerIdentity);
@@ -115,6 +115,9 @@ route('get /admin/customer-phone-verifications','Review pending customer phone v
   list(obj({id,userId:id,phone:str,fullName:nullable,expiresAt:time})),{query:page});
 route('post /admin/customer-phone-verifications/{id}/approve','Approve matched WhatsApp sender and code',support,ok,
   {body:customerAuth.customerVerifyBody,example:{senderPhone:'+919876541221',code:'482631'},errors:[409],note:'Fresh admin authentication required. Check the real sender number and code manually; approval is audited.'});
+route('post /admin/auth-throttle/clear','Release a customer phone from the new-device password guessing limit',ops,
+  obj({id:str,cleared:bool,reason:str}),{body:customerAuth.throttleClearBody,example:{identifier:'+919876541221',reason:'Owner verified by WhatsApp after repeated guesses'},
+  note:'Fresh admin authentication required. Clears only the account-wide counters for devices that never signed in; audited.'});
 const driverSession = 'Device session after driver password or PIN login';
 route('put /driver/push-token', 'Register or replace the current approved driver device push token', driverSession,
   obj({registered:z.literal(true)}), {body:pushTokenBody,example:{token:'ExpoPushToken[synthetic_example_token]'},errors:[403,409,503],

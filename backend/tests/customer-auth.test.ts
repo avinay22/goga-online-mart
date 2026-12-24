@@ -8,7 +8,7 @@ import { createScratchDatabase,type ScratchDatabase } from './helpers/db.js';
 
 const pepper='synthetic-customer-auth-test-pepper';
 const phone='+919876541221';
-const password='A long synthetic test passphrase!';
+const password='A long synthetic test passphrase 42!';
 const pin='4286';
 const body={phone,confirmPhone:phone,fullName:'Synthetic Customer',password,pin,deviceId:'customer-browser-1'};
 describe('Customer password registration (isolated PostgreSQL)',()=>{
@@ -44,7 +44,7 @@ describe('Customer password registration (isolated PostgreSQL)',()=>{
     expect(stored.pin_hash).toMatch(/^\$argon2id\$/);
     expect(stored.device_key_hash).not.toBe(u.deviceToken);expect(stored.refresh_hash).not.toBe(u.token);
     expect(stored.phone_verified_at).toBeNull();expect(stored.driver_password).toBeNull();
-    expect((await post('/auth/customer/register',{...body,password:'Another passphrase of length'})).statusCode).toBe(409);
+    expect((await post('/auth/customer/register',{...body,password:'Another passphrase of length 9!'})).statusCode).toBe(409);
     expect((await app.inject({url:'/auth/customer/status',headers:auth(u.token)})).json().phoneVerified).toBe(false);
     expect((await app.inject({url:'/auth/me',headers:auth(u.token)})).json().roles).toEqual(['customer']);
     expect((await post('/auth/otp/request',{phone,purpose:'signup'})).statusCode).toBe(200);

@@ -124,6 +124,14 @@ async function bridge(request: NextRequest, context: Context) {
             return reply({error:"Invalid PIN request"},400);
           body = JSON.stringify({pin:parsed.pin,deviceToken:trust});
         }
+        if (path === "/auth/customer/login" && parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+          // Lets the backend recognise a trusted device on password sign-in. Only the HttpOnly cookie
+          // is ever used; a token typed by the caller is discarded.
+          delete parsed.deviceToken;
+          const trust = request.cookies.get(customerTrustName)?.value;
+          if (trust && /^[A-Za-z0-9_-]{43}$/.test(trust)) parsed.deviceToken = trust;
+          body = JSON.stringify(parsed);
+        }
         headers.set("Content-Type", "application/json");
       }
     } catch (error) {

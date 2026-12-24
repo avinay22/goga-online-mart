@@ -5,7 +5,7 @@ import { createRequireRole } from '../middleware/auth.js';
 import { adminGuard } from '../middleware/admin.js';
 import type { CustomerAuthService } from '../services/customer-auth.js';
 import { normalizedPhoneSchema } from './validation.js';
-import { page } from './admin-reviews.js';
+import { page, auditedChange } from './admin-reviews.js';
 const password=z.string().min(1).max(128);
 const pin=z.string().regex(/^\d{4}$/);
 const deviceId=z.string().trim().min(4).max(128);
@@ -13,7 +13,9 @@ export const customerRegisterBody=z.object({
   phone:normalizedPhoneSchema,confirmPhone:normalizedPhoneSchema,fullName:z.string().trim().min(1).max(120),
   password,pin,deviceId,
 }).strict();
-export const customerLoginBody=z.object({phone:normalizedPhoneSchema,password,deviceId,pin:pin.optional()}).strict();
+const deviceToken=z.string().regex(/^[A-Za-z0-9_-]{43}$/);
+export const customerLoginBody=z.object({phone:normalizedPhoneSchema,password,deviceId,pin:pin.optional(),deviceToken:deviceToken.optional()}).strict();
+export const throttleClearBody=z.object({identifier:normalizedPhoneSchema,reason:z.string().trim().min(5).max(500)}).strict();
 export const customerPinBody=z.object({deviceToken:z.string().regex(/^[A-Za-z0-9_-]{43}$/),pin}).strict();
 export const customerVerifyBody=z.object({senderPhone:normalizedPhoneSchema,code:z.string().regex(/^\d{6}$/)}).strict();
 export function registerCustomerAuth(app:FastifyInstance,pool:Pool,pepper:string,clock:()=>number,service:CustomerAuthService) {
@@ -25,6 +27,14 @@ export function registerCustomerAuth(app:FastifyInstance,pool:Pool,pepper:string
   app.post('/auth/customer/login/pin',async(req)=>service.loginPin(customerPinBody.parse(req.body)));
   app.get('/auth/customer/status',customer,async(req)=>service.status(req.auth!.userId));
   app.post('/auth/customer/phone-verification',customer,async(req)=>service.challenge(req.auth!.userId));
+  // Lets an administrator release a customer who is being slowed down by someone else's guesses.
+  const clear={preHandler:adminGuard(pool,pepper,clock,['operations'],true)};
+  app.post('/admin/auth-throttle/clear',clear,async(req)=>{
+    const b=throttleClearBody.parse(req.body);
+    const key=service.guessLimitKey(b.identifier);
+    return auditedChange(pool,req.auth!.userId,'auth_throttle',key,'auth_throttle.clear',async()=>({
+      cleared:service.clearGuessLimit(b.identifier),reason:b.reason}));
+  });
   app.get('/admin/customer-phone-verifications',read,async(req)=>{
     const {limit,offset}=page.parse(req.query);return service.queue(limit,offset);
   });
