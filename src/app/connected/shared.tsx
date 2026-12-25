@@ -118,7 +118,7 @@ export function Connected({ children }: { children: React.ReactNode }) {
     window.addEventListener("focus", me.refresh);
     return () => window.removeEventListener("focus", me.refresh);
   }, [me.refresh]);
-  if (driver || seller) {
+  if (driver || seller || admin) {
     return (
       <Device.Provider value={{ user: me.value, refresh: me.refresh }}>
         <Notice text={me.error || task.error} />

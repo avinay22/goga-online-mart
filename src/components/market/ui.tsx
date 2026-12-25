@@ -316,7 +316,9 @@ export function SiteFooter() {
           <Link href="/connected/driver"><Icon name="pin" /><span><strong>Deliver with us</strong>For delivery partners</span><Icon name="next" /></Link>
         </nav>
       </div>
-      <p className="nj-wrap nj-foot-end">© 2026 NijoMart. Made in Gogamukh.</p>
+      <p className="nj-wrap nj-foot-end">
+        © 2026 NijoMart. Made in Gogamukh · <Link href="/connected/admin" style={{ color: "inherit", textDecoration: "underline", opacity: 0.78 }}>Admin</Link>
+      </p>
     </footer>
   );
 }
