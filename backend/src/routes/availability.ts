@@ -20,7 +20,9 @@ export const locationSchema = z
 // never proves a driver is still available.
 export const currentDocuments = (driver:string,instant:string) =>
  `NOT EXISTS (SELECT FROM driver_documents x WHERE x.driver_id=${driver} AND x.demo_image IS NOT NULL
- AND (x.verified_at IS NULL OR x.expires_on<timezone('Asia/Kolkata',${instant}::timestamptz)::date))`;
+ AND (x.verified_at IS NULL OR x.expires_on<timezone('Asia/Kolkata',${instant}::timestamptz)::date))
+ AND NOT EXISTS (SELECT FROM driver_manual_checks m WHERE m.driver_id=${driver}
+ AND m.valid_until<timezone('Asia/Kolkata',${instant}::timestamptz)::date)`;
 export const onlineSql = `d.status='approved' AND ${noOpenOffboarding('d.user_id')} AND ${currentDocuments('d.user_id','stop')} AND u.is_active AND u.deleted_at IS NULL
  AND u.email_verified_at IS NOT NULL AND l.is_online AND NOT l.is_mock
  AND ds.user_id=d.user_id AND ds.revoked_at IS NULL AND ds.expires_at>stop

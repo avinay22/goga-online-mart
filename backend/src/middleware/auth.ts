@@ -6,7 +6,24 @@ import { hmacSha256Hex } from '../services/crypto.js';
 
 export type UserRole = 'customer' | 'seller' | 'driver' | 'admin';
 
+export type SessionAudience = 'customer' | 'seller' | 'driver';
+
+// Any valid session may call these. The admin pair starts invitation enrolment from a device session.
+const ANY_AUDIENCE = new Set([
+  '/auth/me', '/auth/logout', '/account/profile', '/account/sessions', '/account/sessions/:id',
+  '/admin/auth/enroll', '/admin/auth/activate',
+]);
+
+/** Which session audience a route needs. Anything not listed is a customer route (deny by default). */
+function requiredAudience(route: string): SessionAudience | undefined {
+  if (ANY_AUDIENCE.has(route)) return undefined;
+  if (route.startsWith('/seller/')) return 'seller';
+  if (route.startsWith('/driver/')) return 'driver';
+  return 'customer';
+}
+
 export interface AuthContext {
+  audience?: SessionAudience;
   userId: string;
   sessionId: string;
   tokenHash: string;
@@ -63,7 +80,8 @@ export async function resolveOptionalAuth(
     revoked_at: Date | null;
     is_active: boolean;
     deleted_at: Date | null;
-    customer_session: boolean;
+    audience: SessionAudience;
+    role_revoked: boolean;
     is_seller: boolean;
     is_driver: boolean;
   }>(
@@ -74,7 +92,9 @@ export async function resolveOptionalAuth(
        ds."revoked_at",
        u."is_active",
        u."deleted_at",
-       EXISTS (SELECT 1 FROM customer_auth_devices cd WHERE cd.session_id=ds.id) AS customer_session,
+       ds."audience",
+       EXISTS (SELECT 1 FROM "operator_role_grants" g WHERE g."user_id" = u."id" AND g."role" = ds."audience"
+         AND (g."status" = 'revoked' OR (g."status" = 'pending_activation' AND g."revoked_at" IS NOT NULL))) AS "role_revoked",
        EXISTS (
          SELECT 1 FROM "shops" s
          WHERE s."seller_user_id" = u."id" AND s."is_active" = true
@@ -104,22 +124,27 @@ export async function resolveOptionalAuth(
     throw new UnauthorizedError('User inactive or deleted');
   }
 
-  // A customer registration never establishes seller/driver authority, even if
-  // another workflow later adds a shop membership or driver profile.
-  if (row.customer_session && /^\/(seller|driver)\//.test(request.routeOptions.url ?? request.url)) {
+  if (row.role_revoked) {
+    throw new UnauthorizedError('Access for this role was removed');
+  }
+
+  // The session's audience decides which routes it opens; memberships never widen it.
+  const needed = requiredAudience(request.routeOptions.url ?? request.url);
+  if (needed && row.audience !== needed) {
     throw new ForbiddenError('Use the appropriate role sign-in');
   }
+  // 'customer' means "signed in"; the audience check above keeps it off other panels.
   const roles = new Set<UserRole>(['customer']);
-  if (!row.customer_session && row.is_seller) {
+  if (row.audience === 'seller' && row.is_seller) {
     roles.add('seller');
   }
-  if (!row.customer_session && row.is_driver) {
+  if (row.audience === 'driver' && row.is_driver) {
     roles.add('driver');
   }
 
-
   const auth: AuthContext = {
     userId: row.user_id,
+    audience: row.audience,
     sessionId: row.session_id,
     tokenHash,
     roles,

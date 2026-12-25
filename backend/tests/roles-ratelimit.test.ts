@@ -44,9 +44,9 @@ async function createUserSession(
   const tokenHash = hmacSha256Hex(AUTH_PEPPER, token);
   const deviceHash = hmacSha256Hex(AUTH_PEPPER, `dev-${opts.phone}`);
   await db.pool.query(
-    `INSERT INTO "device_sessions" ("user_id", "device_id_hash", "refresh_hash", "expires_at")
-     VALUES ($1, $2, $3, now() + interval '30 days')`,
-    [userId, deviceHash, tokenHash],
+    `INSERT INTO "device_sessions" ("user_id", "device_id_hash", "refresh_hash", "expires_at", "audience")
+     VALUES ($1, $2, $3, now() + interval '30 days', $4)`,
+    [userId, deviceHash, tokenHash, opts.makeSeller ? 'seller' : opts.makeDriver ? 'driver' : 'customer'],
   );
 
   return { userId, token: opts.isAdmin ? await adminSession(db.pool, AUTH_PEPPER, userId) : token };
@@ -79,22 +79,22 @@ describe('Role guard and per-user rate limiter (real Postgres)', () => {
         const guard = (role: 'customer' | 'seller' | 'driver' | 'admin') =>
           createRequireRole(deps.pool, deps.authTokenPepper, [role], deps.nowFn);
 
-        instance.get('/r/customer', { preHandler: [guard('customer')] }, async () => ({ ok: 'customer' }));
-        instance.get('/r/seller', { preHandler: [guard('seller')] }, async () => ({ ok: 'seller' }));
-        instance.get('/r/driver', { preHandler: [guard('driver')] }, async () => ({ ok: 'driver' }));
+        instance.get('/customer/role-test', { preHandler: [guard('customer')] }, async () => ({ ok: 'customer' }));
+        instance.get('/seller/role-test', { preHandler: [guard('seller')] }, async () => ({ ok: 'seller' }));
+        instance.get('/driver/role-test', { preHandler: [guard('driver')] }, async () => ({ ok: 'driver' }));
         instance.get('/admin/role-test', { preHandler: [guard('admin')] }, async () => ({ ok: 'admin' }));
       },
     }));
 
-    // Customer allowed on /r/customer, forbidden on /r/seller, /r/driver, /admin/role-test
-    expect((await app.inject({ method: 'GET', url: '/r/customer', headers: { authorization: `Bearer ${customer.token}` } })).statusCode).toBe(200);
-    expect((await app.inject({ method: 'GET', url: '/r/seller', headers: { authorization: `Bearer ${customer.token}` } })).statusCode).toBe(403);
-    expect((await app.inject({ method: 'GET', url: '/r/driver', headers: { authorization: `Bearer ${customer.token}` } })).statusCode).toBe(403);
+    // Customer allowed on /customer/role-test, forbidden on /seller/role-test, /driver/role-test, /admin/role-test
+    expect((await app.inject({ method: 'GET', url: '/customer/role-test', headers: { authorization: `Bearer ${customer.token}` } })).statusCode).toBe(200);
+    expect((await app.inject({ method: 'GET', url: '/seller/role-test', headers: { authorization: `Bearer ${customer.token}` } })).statusCode).toBe(403);
+    expect((await app.inject({ method: 'GET', url: '/driver/role-test', headers: { authorization: `Bearer ${customer.token}` } })).statusCode).toBe(403);
     expect((await app.inject({ method: 'GET', url: '/admin/role-test', headers: { authorization: `Bearer ${customer.token}` } })).statusCode).toBe(403);
 
     // Seller, driver, admin access their guarded endpoints
-    expect((await app.inject({ method: 'GET', url: '/r/seller', headers: { authorization: `Bearer ${seller.token}` } })).statusCode).toBe(200);
-    expect((await app.inject({ method: 'GET', url: '/r/driver', headers: { authorization: `Bearer ${driver.token}` } })).statusCode).toBe(200);
+    expect((await app.inject({ method: 'GET', url: '/seller/role-test', headers: { authorization: `Bearer ${seller.token}` } })).statusCode).toBe(200);
+    expect((await app.inject({ method: 'GET', url: '/driver/role-test', headers: { authorization: `Bearer ${driver.token}` } })).statusCode).toBe(200);
     expect((await app.inject({ method: 'GET', url: '/admin/role-test', headers: { authorization: `Bearer ${admin.token}` } })).statusCode).toBe(200);
 
     // Unauthenticated gets 401

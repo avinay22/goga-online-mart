@@ -118,8 +118,8 @@ export function registerAccounts(
     async (req) =>
       (
         await pool.query(
-          `SELECT id,id=$2 AS current,last_seen_at AS "lastSeen",expires_at AS "expiresAt" FROM device_sessions WHERE user_id=$1 AND revoked_at IS NULL AND expires_at>$3 ORDER BY last_seen_at DESC`,
-          [req.auth!.userId, req.auth!.sessionId, new Date(clock())],
+          `SELECT id,id=$2 AS current,last_seen_at AS "lastSeen",expires_at AS "expiresAt" FROM device_sessions WHERE user_id=$1 AND audience=$4 AND revoked_at IS NULL AND expires_at>$3 ORDER BY last_seen_at DESC`,
+          [req.auth!.userId, req.auth!.sessionId, new Date(clock()), req.auth!.audience],
         )
       ).rows,
   );
@@ -128,8 +128,8 @@ export function registerAccounts(
     found(
       (
         await pool.query(
-          'UPDATE device_sessions SET revoked_at=$4 WHERE id=$1 AND user_id=$2 AND id<>$3 AND revoked_at IS NULL RETURNING id',
-          [params.parse(req.params).id, a.userId, a.sessionId, new Date(clock())],
+          'UPDATE device_sessions SET revoked_at=$4 WHERE id=$1 AND user_id=$2 AND id<>$3 AND audience=$5 AND revoked_at IS NULL RETURNING id',
+          [params.parse(req.params).id, a.userId, a.sessionId, new Date(clock()), a.audience],
         )
       ).rows[0],
     );

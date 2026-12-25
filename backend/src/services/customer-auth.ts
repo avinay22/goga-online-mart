@@ -1,3 +1,5 @@
+import { GuessGuard, type GuessLimits, DEFAULT_GUESS_LIMITS } from './guess-guard.js';
+import { passwordProblem, PASSWORD_MESSAGE } from '../security/password-policy.js';
 import type { Pool, PoolClient } from 'pg';
 import { HttpError, RateLimitError, UnauthorizedError } from '../errors.js';
 import { generateNumericOtp, generateOpaqueToken, hmacSha256Hex, safeEqualHex } from './crypto.js';
@@ -34,11 +36,7 @@ function userView(u: Customer) {
   return { id: u.id, phone: u.phone, fullName: u.full_name, phoneVerified: u.phone_verified_at !== null };
 }
 function passwordPolicy(password: string, phone: string) {
-  const national = phone.slice(-10);
-  if (password.length < 15 || password.length > 128 || password.includes(national)
-    || /^(.)\1+$/.test(password) || /^(password|qwerty|1234567890)+$/i.test(password)
-    || ['password123456789', '123456789012345', 'iloveyouiloveyou'].includes(password.toLowerCase()))
-    throw new HttpError(400, 'Use a unique 15-128 character password, without your phone number.');
+  if (passwordProblem(password, phone)) throw new HttpError(400, PASSWORD_MESSAGE);
 }
 function pinPolicy(pin: string) {
   validatePin(pin, 4, 4);
@@ -51,8 +49,37 @@ export class CustomerAuthService {
   private readonly passwordAttempts = new Map<string,PasswordAttempt>();
   private activeHashes=0;
   private activePasswordChecks=0;
+  private readonly guess: GuessGuard;
   constructor(private readonly pool: Pool, private readonly settings: SettingsService,
-    private readonly pepper: string, private readonly clock: () => number) {}
+    private readonly pepper: string, private readonly clock: () => number, guessLimits: GuessLimits = DEFAULT_GUESS_LIMITS) {
+    this.guess = new GuessGuard(clock, guessLimits);
+  }
+  private guessKey(phone: string) { return hmacSha256Hex(this.pepper, 'customer-guess:' + phone); }
+  /** A device is known only if it already signed in to this account AND holds the saved device secret. */
+  private async knownDevice(userId: string, deviceId: string, deviceToken: string | undefined) {
+    if (!deviceToken) return false;
+    return (await this.pool.query(`SELECT 1 FROM device_sessions ds JOIN customer_auth_devices cd ON cd.session_id=ds.id
+      WHERE ds.user_id=$1 AND ds.device_id_hash=$2 AND cd.device_key_hash=$3
+      AND ds.audience='customer' AND ds.revoked_at IS NULL`,
+      [userId, this.deviceId(deviceId), this.deviceKey(deviceToken)])).rowCount! > 0;
+  }
+  /** One audit row per phone (hashed) per IST day when the daily guessing limit is reached. */
+  private async auditGuessBlock(key: string) {
+    const c = await this.pool.connect();
+    try {
+      await c.query('BEGIN');
+      await c.query('SELECT pg_advisory_xact_lock(hashtext($1))', ['guess-audit:' + key]);
+      const istDay = new Date(this.clock() + 19_800_000).toISOString().slice(0, 10);
+      const seen = await c.query(`SELECT 1 FROM audit_logs WHERE entity_type='customer_guess_block' AND entity_id=$1
+        AND after_data->>'istDay'=$2`, [key, istDay]);
+      if (!seen.rowCount) await c.query(`INSERT INTO audit_logs(actor_id,entity_type,entity_id,action,after_data)
+        VALUES(NULL,'customer_guess_block',$1,'auth.guess_limit_reached',$2)`, [key, { istDay }]);
+      await c.query('COMMIT');
+    } catch { await c.query('ROLLBACK').catch(() => undefined); } finally { c.release(); }
+  }
+  /** Administrator action: forget the unknown-device failure counters for one phone. */
+  clearGuessLimit(phone: string) { return this.guess.clear(this.guessKey(phone)); }
+  guessLimitKey(phone: string) { return this.guessKey(phone); }
   private rate(scope: string, key: string, count: number, windowMs: number) {
     const now = this.clock(), digest = hmacSha256Hex(this.pepper, scope + ':' + key);
     let b = this.limits.get(digest);
@@ -120,7 +147,7 @@ export class CustomerAuthService {
     const session = (await c.query<{id:string}>(`INSERT INTO device_sessions
       (user_id,device_id_hash,refresh_hash,last_seen_at,expires_at)
       VALUES($1,$2,$3,$4,$5)
-      ON CONFLICT(user_id,device_id_hash) DO UPDATE SET refresh_hash=excluded.refresh_hash,
+      ON CONFLICT(user_id,audience,device_id_hash) DO UPDATE SET refresh_hash=excluded.refresh_hash,
       last_seen_at=excluded.last_seen_at,expires_at=excluded.expires_at,revoked_at=NULL,password_login_at=NULL,
       pin_failed_count=0,pin_locked_until=NULL RETURNING id`,
       [u.id,deviceHash,hmacSha256Hex(this.pepper,token),new Date(this.clock()),expires])).rows[0]!;
@@ -158,7 +185,7 @@ export class CustomerAuthService {
       });
     });
   }
-  async login(input:{phone:string;password:string;deviceId:string;pin?:string|undefined}) {
+  async login(input:{phone:string;password:string;deviceId:string;pin?:string|undefined;deviceToken?:string|undefined}) {
     if (input.pin) pinPolicy(input.pin);
     const {key,bucket}=this.beginPasswordAttempt(input.phone,input.deviceId);
     try {
@@ -167,12 +194,17 @@ export class CustomerAuthService {
       const u=(await this.pool.query<Account>(`SELECT u.id,u.phone,u.full_name,u.phone_verified_at,a.password_hash
         FROM users u JOIN customer_auth_accounts a ON a.user_id=u.id
         WHERE u.phone=$1 AND u.is_active AND u.deleted_at IS NULL`,[input.phone])).rows[0];
+      // Known devices (earlier sign-in + saved device secret) are never slowed by guessing against the account.
+      const known=u ? await this.knownDevice(u.id,input.deviceId,input.deviceToken) : false;
+      const gkey=this.guessKey(input.phone);
+      if (!known) this.guess.check(gkey);
       const valid=await this.withPasswordCheck(async()=>{
         if (!u) { await verifyDummyCredential(input.password); return false; }
         return verifyCredential(u.password_hash,input.password);
       });
       if (!u || !valid) {
         this.passwordFailure(bucket);
+        if (!known && this.guess.failure(gkey)) void this.auditGuessBlock(gkey);
         throw denied();
       }
       const {sessionDays}=await this.settings.getOtpPolicy();
@@ -208,7 +240,7 @@ export class CustomerAuthService {
         ds.device_id_hash,ds.expires_at,cd.pin_hash,cd.pin_failures
         FROM customer_auth_devices cd JOIN device_sessions ds ON ds.id=cd.session_id
         JOIN users u ON u.id=ds.user_id JOIN customer_auth_accounts a ON a.user_id=u.id
-        WHERE cd.device_key_hash=$1 AND ds.revoked_at IS NULL AND ds.expires_at>$2
+        WHERE cd.device_key_hash=$1 AND ds.audience='customer' AND ds.revoked_at IS NULL AND ds.expires_at>$2
         AND u.is_active AND u.deleted_at IS NULL FOR UPDATE OF cd,ds`,[key,new Date(this.clock())])).rows[0];
       if (!d || d.pin_failures>=MAX_FAILURES) {await verifyDummyCredential(input.pin);return denied();}
       if (!await verifyCredential(d.pin_hash,this.pinSecret(d.device_id_hash,input.pin))) {
