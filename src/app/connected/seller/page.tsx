@@ -172,7 +172,7 @@ function SellerSignIn() {
       <div className="seller-heading">
         <div><div className="seller-eyebrow">NijoMart partner portal</div><h1 className="seller-title">Seller sign in</h1><p className="seller-subtitle">Manage your shop, orders and products in one place.</p></div>
       </div>
-      <div className="seller-card"><Login /></div>
+      <div className="seller-card"><Login audience="seller" /></div>
       <div className="seller-card seller-gap">
         <div className="seller-shop-id"><span className="seller-shop-mark"><Store size={20}/></span><div><strong>Partner workspace</strong><p className="seller-subtitle">Use the phone number registered with your NijoMart shop.</p></div></div>
       </div>

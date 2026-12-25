@@ -6,6 +6,8 @@ import { locationSchema } from '../src/routes/availability.js';
 import { pushTokenBody } from '../src/routes/driver-push.js';
 import { z } from 'zod';
 import * as auth from '../src/routes/auth.js';
+import * as customerAuth from '../src/routes/customer-auth.js';
+import * as onboarding from '../src/routes/onboarding.js';
 import * as driver from '../src/routes/driver.js';
 import * as catalogue from '../src/routes/catalogue.js';
 import * as shops from '../src/routes/shops.js';
@@ -90,7 +92,7 @@ route(
 );
 route('post /auth/otp/verify', 'Verify the code and start a device session', guest, login, {
   body: auth.verifyOtpBodySchema,
-  errors: [401],
+  errors: [401, 403],
 });
 route(
   'get /auth/me',
@@ -98,6 +100,63 @@ route(
   device,
   obj({ userId: id, roles: list(z.enum(['customer', 'seller', 'driver'])) }),
 );
+const customerIdentity = obj({id,phone:str,fullName:nullable,phoneVerified:bool});
+const customerSession = obj({...session,deviceToken:str.nullable(),user:customerIdentity});
+route('post /auth/customer/register','Register a prepaid-only customer without SMS OTP',guest,customerSession,{
+  body:customerAuth.customerRegisterBody,example:{phone:'+919876541221',confirmPhone:'+919876541221',fullName:'Synthetic Customer',password:'Example long password phrase',pin:'4286',deviceId:'example-device-id'},created:true,errors:[409],
+  note:'Both normalized phone entries must match. New account only; cannot overwrite existing identity. Phone verification is optional for prepaid orders.'});
+route('post /auth/customer/login','Sign in with customer password',guest,customerSession,{
+  body:customerAuth.customerLoginBody,example:{phone:'+919876541221',password:'Example long password phrase',deviceId:'example-device-id'},errors:[401],note:'Supply a new four-digit PIN only to enable quick login on this device. The web bridge adds the trusted-device secret automatically; devices that never signed in are slowed after repeated wrong passwords.'});
+route('post /auth/customer/login/pin','Quick login with trusted device secret and MPIN',guest,customerSession,{
+  body:customerAuth.customerPinBody,example:{deviceToken:'A'.repeat(43),pin:'4286'},errors:[401],note:'Device secret and session token rotate; never use a public device ID as a PIN credential.'});
+route('get /auth/customer/status','Read current customer mobile verification status',device,customerIdentity);
+route('post /auth/customer/phone-verification','Generate a one-time WhatsApp verification message code',device,
+  obj({id,code:str,expiresAt:time}),{errors:[409],note:'Code is shown only to the signed-in customer. Send from the registered phone to the business account. No message is sent by the API.'});
+route('get /admin/customer-phone-verifications','Review pending customer phone verification requests',support,
+  list(obj({id,userId:id,phone:str,fullName:nullable,expiresAt:time})),{query:page});
+route('post /admin/customer-phone-verifications/{id}/approve','Approve matched WhatsApp sender and code',support,ok,
+  {body:customerAuth.customerVerifyBody,example:{senderPhone:'+919876541221',code:'482631'},errors:[409],note:'Fresh admin authentication required. Check the real sender number and code manually; approval is audited.'});
+route('post /admin/auth-throttle/clear','Release a customer phone from the new-device password guessing limit',ops,
+  obj({id:str,cleared:bool,reason:str}),{body:customerAuth.throttleClearBody,example:{identifier:'+919876541221',reason:'Owner verified by WhatsApp after repeated guesses'},
+  note:'Fresh admin authentication required. Clears only the account-wide counters for devices that never signed in; audited.'});
+const step = obj({ id, status: str, version: n });
+const operatorSession = obj({ ...session, deviceToken: nullable, user: obj({ id, phone: str, fullName: nullable }) });
+const appPath = '/admin/onboarding/applications';
+const changed = [400, 404, 409];
+const needsFresh = 'Fresh admin authentication required; audited. An administrator can never act on their own account.';
+route(`post ${appPath}`, 'Start a seller or driver application', ops, step,
+  { body: onboarding.applicationCreateBody, created: true, errors: [400, 409], note: needsFresh,
+    example: { role: 'seller', phone: '+919876541231', fullName: 'Example Seller', loginId: 'np4k7q2m',
+      shop: { name: 'Example Shop', addressText: 'Example market road', lat: 27.4, lng: 94.3 } } });
+route(`get ${appPath}`, 'List applications and pending activation notices', ops,
+  obj({ applications: list(obj({ id, role: str, phone: str, fullName: str, email: nullable, status: str, version: n,
+    userId: id.nullable(), grantVersion: n.nullable(), loginId: nullable, noticePending: bool })) }), { query: page });
+route(`post ${appPath}/{id}/verify`, 'Record that documents and phone were checked off the system', ops, step,
+  { body: onboarding.verifyBody, errors: changed, note: needsFresh, example: { version: 1, documentsVerified: true, phoneVerified: true } });
+route(`post ${appPath}/{id}/approve`, 'Approve with a second administrator', ops,
+  obj({ id, status: str, version: n, userId: id, loginId: nullable }),
+  { body: onboarding.approveBody, errors: changed, note: needsFresh + ' A super admin may approve their own verification only with a written emergency reason.', example: { version: 2 } });
+route(`post ${appPath}/{id}/activation`, 'Issue or reissue the one-time activation code', ops, obj({ code: str, expiresAt: time }),
+  { body: onboarding.versionBody, errors: changed, note: needsFresh + ' Shown once; valid for 48 hours; a reissue cancels the old code.', example: { version: 3 } });
+for (const [path, summary] of [['reject', 'Reject an application'], ['cancel', 'Cancel an application and its code']] as const)
+  route(`post ${appPath}/{id}/${path}`, summary, ops, step,
+    { body: onboarding.closeBody, errors: changed, note: needsFresh, example: { version: 1, reason: 'Applicant asked to stop' } });
+route(`post ${appPath}/{id}/notice-sent`, 'Record that the account activated notice was sent', ops, ok, { errors: changed });
+route('post /admin/operators/{id}/revoke', 'Remove one seller or driver role', ops, obj({ ok: z.literal(true), version: n }),
+  { body: onboarding.revokeBody, errors: changed, note: needsFresh + ' Refused while orders or trips are active. {id} is the user ID.',
+    example: { role: 'driver', version: 2, reason: 'Stopped working with NijoMart' } });
+route('post /admin/onboarding/drivers/{id}/approve', 'Approve an onboarded driver from documents checked off the system', ops, ok,
+  { body: onboarding.driverApprovalBody, errors: changed, note: needsFresh + ' {id} is the user ID. validUntil is the earliest expiry; the driver stops receiving work after it.',
+    example: { documentsChecked: true, vehicleNumber: 'AS22AB1234', validUntil: '2027-12-31', reason: 'Licence and ID seen in person' } });
+route('post /auth/operator/activate', 'Use a one-time code to set a password and PIN', guest,
+  obj({ role: z.enum(['seller', 'driver']), ...operatorSession.shape }),
+  { body: onboarding.activateBody, errors: [400, 401, 409, 429],
+    example: { code: '7K3M-9QXA-2HNP-5TBC', password: 'Example-Passw0rd-phrase!', pin: '4286', deviceId: 'example-device-id' } });
+route('post /auth/seller/login', 'Seller sign-in with login ID and password', guest, operatorSession,
+  { body: onboarding.sellerLoginBody, errors: [400, 401, 409, 429],
+    example: { loginId: 'np4k7q2m', password: 'Example-Passw0rd-phrase!', deviceId: 'example-device-id' } });
+route('post /auth/seller/login/pin', 'Seller quick sign-in on a trusted device', guest, operatorSession,
+  { body: onboarding.sellerPinBody, errors: [400, 401, 429], example: { loginId: 'np4k7q2m', pin: '4286', deviceToken: 'A'.repeat(43) } });
 const driverSession = 'Device session after driver password or PIN login';
 route('put /driver/push-token', 'Register or replace the current approved driver device push token', driverSession,
   obj({registered:z.literal(true)}), {body:pushTokenBody,example:{token:'ExpoPushToken[synthetic_example_token]'},errors:[403,409,503],
@@ -120,6 +179,8 @@ route('post /driver/email/verify', 'Confirm the email link', guest, ok, {
   body: driver.tokenBodySchema,
   errors: [401],
 });
+route('post /driver/email/resend', 'Send the driver email check again', driverSession, ok,
+  { errors: [429], note: 'At most three emails an hour; does nothing once the address is verified.' });
 route('post /driver/login', 'Sign in with a driver password', guest, login, {
   body: driver.passwordLoginBodySchema,
   errors: [401],

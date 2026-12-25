@@ -87,7 +87,7 @@ it('requires driver login for reading and submitting problem reports',async()=>{
     const token=generateOpaqueToken();
     const uid=(await db.pool.query("INSERT INTO users(phone,email,email_verified_at) VALUES('+919000003001','test@example.invalid',now()) RETURNING id")).rows[0].id;
     await db.pool.query("INSERT INTO driver_profiles(user_id,vehicle_type,bag_capacity_units,status) VALUES($1,'bike',3,'approved')",[uid]);
-    await db.pool.query("INSERT INTO device_sessions(user_id,device_id_hash,refresh_hash,expires_at) VALUES($1,'abc',$2,now()+interval '1 hour')",
+    await db.pool.query("INSERT INTO device_sessions(user_id,device_id_hash,refresh_hash,expires_at,audience) VALUES($1,'abc',$2,now()+interval '1 hour','driver')",
       [uid,hmacSha256Hex(authTokenPepper,token)]);
     const url='/driver/trips/'+randomUUID()+'/problems';
     const headers={authorization:'Bearer '+token};

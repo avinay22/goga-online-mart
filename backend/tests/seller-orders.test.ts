@@ -56,6 +56,12 @@ describe('seller order lifecycle (real Postgres)', () => {
        VALUES ($1, 'd', $2, $3)`,
       [users.rows[0]!.id, hmacSha256Hex(PEPPER, token), new Date(nowMs + 86_400_000)],
     );
+    sellerToken = generateOpaqueToken();
+    await db.pool.query(
+      `INSERT INTO device_sessions (user_id, device_id_hash, refresh_hash, expires_at, audience)
+       VALUES ($1, 'd', $2, $3, 'seller')`,
+      [users.rows[0]!.id, hmacSha256Hex(PEPPER, sellerToken), new Date(nowMs + 86_400_000)],
+    );
     const shop = await db.pool.query<{ id: string }>(
       `INSERT INTO shops (seller_user_id, name, address_text, lat, lng, is_open, onboarding_status)
        VALUES ($1, 'Shop', 'Test', $2, $3, true, 'approved') RETURNING id`,
@@ -89,6 +95,9 @@ describe('seller order lifecycle (real Postgres)', () => {
   });
 
   const auth = () => ({ authorization: `Bearer ${token}` });
+  // The same person's seller-panel sign-in: /seller routes no longer accept the customer session.
+  let sellerToken: string;
+  const sellerAuth = () => ({ authorization: `Bearer ${sellerToken}` });
 
   async function placeAndStart() {
     const body = {
@@ -168,10 +177,19 @@ describe('seller order lifecycle (real Postgres)', () => {
     app.inject({
       method: 'POST',
       url: '/seller/orders/' + id + '/' + action,
-      headers: auth(),
+      headers: sellerAuth(),
       payload: ['reject', 'cancel'].includes(action) ? { reason: 'Sold out' } : {},
     });
   const one = async (sql: string) => (await db.pool.query(sql)).rows[0];
+  async function otherCustomer() {
+    const raw = generateOpaqueToken();
+    const uid = (await db.pool.query("INSERT INTO users(phone) VALUES('+919000003999') RETURNING id")).rows[0].id;
+    await db.pool.query(
+      "INSERT INTO device_sessions(user_id,device_id_hash,refresh_hash,expires_at) VALUES($1,'other',$2,$3)",
+      [uid, hmacSha256Hex(PEPPER, raw), new Date(nowMs + 86400000)],
+    );
+    return { headers: { authorization: 'Bearer ' + raw } };
+  }
   async function courier(i: number, offset = 0) {
     const raw = generateOpaqueToken();
     const uid = (
@@ -185,7 +203,7 @@ describe('seller order lifecycle (real Postgres)', () => {
       [uid],
     );
     await db.pool.query(
-      "INSERT INTO device_sessions(user_id,device_id_hash,refresh_hash,expires_at,password_login_at) VALUES($1,'abc',$2,$3,now())",
+      "INSERT INTO device_sessions(user_id,device_id_hash,refresh_hash,expires_at,password_login_at,audience) VALUES($1,'abc',$2,$3,now(),'driver')",
       [uid, hmacSha256Hex(PEPPER, raw), new Date(nowMs + 86400000)],
     );
     const headers = { authorization: 'Bearer ' + raw };
@@ -213,7 +231,7 @@ describe('seller order lifecycle (real Postgres)', () => {
     return { uid, locate, work, post, headers };
   }
   const tick = () => dispatch(db.pool, () => nowMs);
- const request=(url:string,method:'GET'|'POST'|'PUT'|'DELETE'='GET',body?:object,headers=auth())=>app.inject({url,method,headers,...(body?{payload:body}:{})});
+ const request=(url:string,method:'GET'|'POST'|'PUT'|'DELETE'='GET',body?:object,headers=url.startsWith('/seller/')?sellerAuth():auth())=>app.inject({url,method,headers,...(body?{payload:body}:{})});
   async function verifyFixture(){
     const d=await courier(1),other=await courier(2);
     const admin={authorization:'Bearer '+await adminSession(db.pool,PEPPER,other.uid,nowMs)};
@@ -404,7 +422,7 @@ describe('seller order lifecycle (real Postgres)', () => {
     expect((await one("SELECT count(*) FROM ledger_transactions")).count).toBe('1');
   });
  it('keeps profiles, devices and saved addresses scoped to the signed-in owner',async()=>{
- const stranger=await courier(1);
+ const stranger=await otherCustomer();
  expect((await request('/account/profile')).statusCode).toBe(200);
  expect((await request('/account/sessions')).json()).toHaveLength(1);
  const session=(await request('/account/sessions')).json()[0];
@@ -422,7 +440,7 @@ describe('seller order lifecycle (real Postgres)', () => {
  expect((await request(path,'DELETE')).statusCode).toBe(200);
  });
  it('separates wishlists, saved baskets, opt-in views and shop favourites',async()=>{
- const stranger=await courier(1);
+ const stranger=await otherCustomer();
  const url='/customer/saved/'+productId;
  for(const collection of ['wishlist','later','wishlist'])expect((await request(url,'PUT',{collection})).statusCode).toBe(200);
  const shop=(await one('select id from shops')).id;
@@ -461,17 +479,17 @@ describe('seller order lifecycle (real Postgres)', () => {
  const {o,d,trip,collect}=await assigned();
  const orders=async()=>(await request('/customer/orders')).json();
  expect((await orders())[0].canShowCode).toBe(false);
- expect((await request('/customer/orders','GET',undefined,d.headers)).json()).toHaveLength(0);
+ expect((await request('/customer/orders','GET',undefined,(await otherCustomer()).headers)).json()).toHaveLength(0);
  const codeUrl='/orders/'+o.orderId+'/delivery-code';
  await call(o.id,'ready');await collect();
  expect((await orders())[0].canShowCode).toBe(true);
- expect((await request(codeUrl,'POST',{},d.headers)).statusCode).toBe(409);
+ expect((await request(codeUrl,'POST',{},d.headers)).statusCode).toBe(403);
  const code=(await request(codeUrl,'POST')).json().code;
  await d.post('trips/'+trip.id+'/deliver',{code});
  expect((await orders())[0].canShowCode).toBe(false);
  const path='/customer/orders/'+o.orderId+'/feedback',body={stars:2,comment:'',tags:['late']};
  expect((await request(path,'POST',{...body,tags:[]})).statusCode).toBe(400);
- expect((await request(path,'POST',body,d.headers)).statusCode).toBe(404);
+ expect((await request(path,'POST',body,d.headers)).statusCode).toBe(403);
  expect((await request(path,'POST',body)).statusCode).toBe(200);
  expect((await request(path,'POST',body)).statusCode).toBe(409);
  const stats=(await request('/driver/dashboard','GET',undefined,d.headers)).json();
@@ -482,7 +500,7 @@ describe('seller order lifecycle (real Postgres)', () => {
  it('allows operations to reply once without exposing support messages to other customers',async()=>{
  const d=await courier(1);
  const ticket=(await request('/customer/support','POST',{topic:'payment',message:'Please check my payment.'})).json();
- expect((await request('/customer/support','GET',undefined,d.headers)).json()).toHaveLength(0);
+ expect((await request('/customer/support','GET',undefined,(await otherCustomer()).headers)).json()).toHaveLength(0);
  const path='/admin/support/'+ticket.id+'/answer',body={response:'Checked'};
  expect((await request(path,'POST',body)).statusCode).not.toBe(200);
  const admin={authorization:'Bearer '+await adminSession(db.pool,PEPPER,d.uid,nowMs)};
@@ -712,8 +730,8 @@ describe('seller order lifecycle (real Postgres)', () => {
     const raw = generateOpaqueToken();
     const seller = { authorization: 'Bearer ' + raw };
     await db.pool.query(
-      `INSERT INTO device_sessions(user_id,device_id_hash,refresh_hash,expires_at)
-       SELECT seller_user_id,'seller-test',$1,$2 FROM shops`,
+      `INSERT INTO device_sessions(user_id,device_id_hash,refresh_hash,expires_at,audience)
+       SELECT seller_user_id,'seller-test',$1,$2,'seller' FROM shops`,
       [hmacSha256Hex(PEPPER,raw), new Date(nowMs + 3600000)],
     );
     await db.pool.query(`INSERT INTO shop_members(shop_id,user_id,member_role)
@@ -736,7 +754,7 @@ describe('seller order lifecycle (real Postgres)', () => {
     expect((await request(path + '/ready','POST',{},seller)).statusCode).toBe(200);
     expect((await driver.post('stops/' + trip.stops[0].id + '/pickup')).statusCode).toBe(200);
     const codePath = '/orders/' + order.orderId + '/delivery-code';
-    expect((await request(codePath,'POST',{},seller)).statusCode).toBe(409);
+    expect((await request(codePath,'POST',{},seller)).statusCode).toBe(403);
     const code = (await request(codePath,'POST')).json().code;
     const deliver = () => driver.post('trips/' + trip.id + '/deliver',{code});
     expect((await deliver()).statusCode).toBe(200);
@@ -763,7 +781,7 @@ describe('seller order lifecycle (real Postgres)', () => {
     const order=await placedOrder();
     const sellerId=(await one('SELECT seller_user_id AS id FROM shops')).id;
     const sellerRaw=generateOpaqueToken(), seller={authorization:'Bearer '+sellerRaw};
-    await db.pool.query("INSERT INTO device_sessions(user_id,device_id_hash,refresh_hash,expires_at) VALUES($1,'seller-rehearsal',$2,$3)",[sellerId,hmacSha256Hex(PEPPER,sellerRaw),new Date(nowMs+3*86400000)]);
+    await db.pool.query("INSERT INTO device_sessions(user_id,device_id_hash,refresh_hash,expires_at,audience) VALUES($1,'seller-rehearsal',$2,$3,'seller')",[sellerId,hmacSha256Hex(PEPPER,sellerRaw),new Date(nowMs+3*86400000)]);
     await db.pool.query("INSERT INTO shop_members(shop_id,user_id,member_role) SELECT id,seller_user_id,'owner' FROM shops");
     const admin=await reviewer(),driver=await courier(1);
     const refreshAdmin=async(ms:number)=>{
@@ -1100,7 +1118,7 @@ describe('seller order lifecycle (real Postgres)', () => {
     expect(report).toMatchObject({internalOk:true,totals:{orderHold:'0',sellerPayable:'9500',commissionIncome:'500',refundPayable:'60000',reattemptFeeIncome:'0'}});
     const sellerId=(await one('SELECT seller_user_id FROM shops')).seller_user_id;
     const token=generateOpaqueToken();
-    await db.pool.query("INSERT INTO device_sessions(user_id,device_id_hash,refresh_hash,expires_at) VALUES($1,'recovery',$2,$3)",[sellerId,hmacSha256Hex(PEPPER,token),new Date(nowMs+10*86400000)]);
+    await db.pool.query("INSERT INTO device_sessions(user_id,device_id_hash,refresh_hash,expires_at,audience) VALUES($1,'recovery',$2,$3,'seller')",[sellerId,hmacSha256Hex(PEPPER,token),new Date(nowMs+10*86400000)]);
     const seller={authorization:'Bearer '+token};
     const preview=(await request('/seller/bills/next','GET',undefined,seller)).json();
     expect(preview.orders[0]).toMatchObject({basis:'retained_perishable',deliveredAt:null,amount:'9500'});
@@ -1418,7 +1436,7 @@ describe('seller order lifecycle (real Postgres)', () => {
       shopId: o.shopId, name: 'Shop', addressText: 'Test', status: 'approved', isOpen: true, memberRole: 'staff',
     });
     expect((await app.inject({
-      method: 'PATCH', url: '/seller/shop', headers: auth(), payload: { isOpen: false },
+      method: 'PATCH', url: '/seller/shop', headers: sellerAuth(), payload: { isOpen: false },
     })).statusCode).toBe(404);
     expect((await one('SELECT is_open FROM shops')).is_open).toBe(true);
     const pending = (await request('/seller/orders')).json()[0];
@@ -1426,7 +1444,7 @@ describe('seller order lifecycle (real Postgres)', () => {
     expect(pending).not.toHaveProperty('seller_payable_paise');
     expect(pending.ready_deadline).toBeNull();
     expect(
-      (await app.inject({ method: 'GET', url: '/seller/orders', headers: auth() })).json(),
+      (await app.inject({ method: 'GET', url: '/seller/orders', headers: sellerAuth() })).json(),
     ).toHaveLength(1);
     for (const [action, status] of [
       ['reject', 403],
@@ -1530,7 +1548,7 @@ describe('seller order lifecycle (real Postgres)', () => {
     await app.inject({
       method: 'PATCH',
       url: '/seller/shop',
-      headers: auth(),
+      headers: sellerAuth(),
       payload: { isOpen: true },
     });
     expect((await one('select is_open from shops')).is_open).toBe(false);
@@ -1585,7 +1603,7 @@ describe('seller order lifecycle (real Postgres)', () => {
       app.inject({
         method: 'POST',
         url,
-        headers: auth(),
+        headers: url.startsWith('/seller/') ? sellerAuth() : auth(),
         payload: { reason: 'Verified emergency' },
       });
     expect((await post('/seller/orders/' + o.id + '/explain')).statusCode).toBe(200);
