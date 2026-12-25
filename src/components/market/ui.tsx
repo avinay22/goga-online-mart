@@ -312,7 +312,7 @@ export function SiteFooter() {
         ))}
         <nav className="nj-foot-join" aria-label="Work with us">
           <h2>Work with us</h2>
-          <Link href="/seller/login"><Icon name="basket" /><span><strong>Sell on NijoMart</strong>For shop owners</span><Icon name="next" /></Link>
+          <Link href="/connected/seller"><Icon name="basket" /><span><strong>Sell on NijoMart</strong>For shop owners</span><Icon name="next" /></Link>
           <Link href="/connected/driver"><Icon name="pin" /><span><strong>Deliver with us</strong>For delivery partners</span><Icon name="next" /></Link>
         </nav>
       </div>

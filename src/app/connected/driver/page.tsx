@@ -185,9 +185,32 @@ export default function DriverPreview() {
             <strong>NijoMart</strong>
             <span>Gogamukh · Delivery Partner</span>
           </Link>
-          <Link href="/" className="nj-driver-back">
-            Back to market
-          </Link>
+          <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+            <Link href="/" className="nj-driver-back">
+              Back to market
+            </Link>
+            {user && (
+              <button
+                type="button"
+                className="nj-driver-back"
+                style={{ border: 0, cursor: "pointer", fontFamily: "inherit" }}
+                disabled={task.busy}
+                onClick={() =>
+                  void task.run(async () => {
+                    try {
+                      await read(api.POST("/auth/logout"));
+                    } catch {
+                      // ignore already signed-out state
+                    }
+                    refresh();
+                    window.location.reload();
+                  })
+                }
+              >
+                Sign out
+              </button>
+            )}
+          </div>
         </div>
       </header>
       <div className="nj-driver-awning" aria-hidden="true" />

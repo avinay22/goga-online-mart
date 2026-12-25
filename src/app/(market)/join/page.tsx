@@ -73,7 +73,19 @@ function JoinForm() {
         return;
       }
       if (!same) throw Error("The two numbers are different.");
-      if (password.length < 15) throw Error("Your password needs at least 15 characters. A short sentence is easy to remember.");
+      if (password.length < 8 || password.length > 128)
+        throw Error("Your password needs 8–128 characters.");
+      if (
+        !/\p{Lu}/u.test(password) ||
+        !/\p{Ll}/u.test(password) ||
+        !/\p{N}/u.test(password) ||
+        !/[^\p{L}\p{N}\s\p{C}]/u.test(password)
+      )
+        throw Error("Use an uppercase letter, a lowercase letter, a number and a special character.");
+      if (password.replace(/\D/g, "").includes(phone))
+        throw Error("Do not put your phone number in your password.");
+      if (/^(.)\1+$/.test(password))
+        throw Error("Do not repeat the same character for your password.");
       if (pin.length !== 4) throw Error("Your PIN needs 4 digits.");
       try {
         await read(
@@ -110,7 +122,11 @@ function JoinForm() {
         value={password}
         onChange={(e) => setPassword(e.target.value)}
       />
-      {step === "again" && <small>At least 15 characters. A short sentence only you know works well.</small>}
+      {step === "again" && (
+        <small>
+          8–128 characters with an uppercase letter, a lowercase letter, a number and a special character. Do not use your phone number or a common password.
+        </small>
+      )}
     </label>
   );
   const showBox = (
