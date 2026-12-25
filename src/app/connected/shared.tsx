@@ -113,11 +113,12 @@ export function Connected({ children }: { children: React.ReactNode }) {
   const task = useAction();
   const admin = path === "/connected/admin";
   const driver = path === "/connected/driver";
+  const seller = path === "/connected/seller";
   useEffect(() => {
     window.addEventListener("focus", me.refresh);
     return () => window.removeEventListener("focus", me.refresh);
   }, [me.refresh]);
-  if (driver) {
+  if (driver || seller) {
     return (
       <Device.Provider value={{ user: me.value, refresh: me.refresh }}>
         <Notice text={me.error || task.error} />
