@@ -24,7 +24,7 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { api, read, rupees, ApiError } from "@/lib/nijomart/client";
-import { useDevice, useLoad, useAction, form, field, Login } from "../shared";
+import { useDevice, useLoad, useAction, form, field } from "../shared";
 import "./seller.css";
 
 type View = "overview" | "orders" | "products" | "fines" | "finance";
@@ -166,15 +166,377 @@ export default function Seller() {
   );
 }
 
+type SellerAuthMode = "password" | "pin" | "activate";
+
+function sellerDeviceId() {
+  const key = "nm.seller.device";
+  try {
+    const existing = localStorage.getItem(key);
+    if (existing) return existing;
+    const made = Array.from(crypto.getRandomValues(new Uint8Array(16)), (x) =>
+      x.toString(16).padStart(2, "0"),
+    ).join("");
+    localStorage.setItem(key, made);
+    return made;
+  } catch {
+    return crypto.randomUUID();
+  }
+}
+
 function SellerSignIn() {
+  const { refresh } = useDevice();
+  const [mode, setMode] = useState<SellerAuthMode>("password");
+  const [loginId, setLoginId] = useState("");
+  const [code, setCode] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [info, setInfo] = useState("");
+  const task = useAction();
+
+  useEffect(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const fromUrl = params.get("code")?.trim();
+      if (fromUrl) {
+        setCode(fromUrl);
+        setMode("activate");
+      }
+      const savedId = localStorage.getItem("nm.seller.loginId");
+      if (savedId) setLoginId(savedId);
+    } catch {
+      // ignore storage/URL errors
+    }
+  }, []);
+
+  function rememberLoginId(value: string) {
+    setLoginId(value);
+    try {
+      localStorage.setItem("nm.seller.loginId", value);
+    } catch {
+      // ignore storage errors
+    }
+  }
+
+  function switchMode(next: SellerAuthMode) {
+    setInfo("");
+    setMode(next);
+  }
+
   return (
     <div className="seller-application">
       <div className="seller-heading">
-        <div><div className="seller-eyebrow">NijoMart partner portal</div><h1 className="seller-title">Seller sign in</h1><p className="seller-subtitle">Manage your shop, orders and products in one place.</p></div>
+        <div>
+          <div className="seller-eyebrow">NijoMart partner portal</div>
+          <h1 className="seller-title">
+            {mode === "activate" ? "Activate seller account" : "Seller sign in"}
+          </h1>
+          <p className="seller-subtitle">
+            {mode === "activate"
+              ? "Enter the one-time activation code issued by the NijoMart admin team."
+              : mode === "pin"
+                ? "Use your seller login ID and 4-digit PIN on this trusted device."
+                : "Sign in with your seller login ID and password."}
+          </p>
+        </div>
       </div>
-      <div className="seller-card"><Login audience="seller" /></div>
+
+      <div className="seller-card seller-section">
+        <div className="seller-actions" role="tablist" aria-label="Seller sign in method">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === "password"}
+            className={mode === "password" ? "seller-btn small" : "seller-btn secondary small"}
+            onClick={() => switchMode("password")}
+          >
+            Login ID &amp; password
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === "pin"}
+            className={mode === "pin" ? "seller-btn small" : "seller-btn secondary small"}
+            onClick={() => switchMode("pin")}
+          >
+            Quick PIN
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === "activate"}
+            className={mode === "activate" ? "seller-btn small" : "seller-btn secondary small"}
+            onClick={() => switchMode("activate")}
+          >
+            Activate account
+          </button>
+        </div>
+
+        {info && <div className="seller-success" role="status">{info}</div>}
+
+        {mode === "password" && (
+          <form
+            className="seller-form"
+            onSubmit={(e) => {
+              const data = form(e);
+              void task.run(async () => {
+                setInfo("");
+                const id = field(data, "loginId").toLowerCase();
+                if (!/^[a-z]([a-z0-9]|[._-][a-z0-9])*$/.test(id) || id.length < 5 || id.length > 24) {
+                  throw Error("Enter a valid seller login ID (5–24 lowercase letters, digits, ., _, or -).");
+                }
+                const password = String(data.get("password") ?? "");
+                if (!password) throw Error("Enter your password.");
+                const pin = field(data, "pin");
+                if (pin && !/^\d{4}$/.test(pin)) {
+                  throw Error("Quick PIN must be exactly 4 digits.");
+                }
+                rememberLoginId(id);
+                await read(
+                  api.POST("/auth/seller/login", {
+                    body: {
+                      loginId: id,
+                      password,
+                      deviceId: sellerDeviceId(),
+                      ...(pin ? { pin } : {}),
+                    },
+                  }),
+                );
+                refresh();
+              });
+            }}
+          >
+            <label>
+              Seller login ID
+              <input
+                name="loginId"
+                required
+                minLength={5}
+                maxLength={24}
+                autoComplete="username"
+                placeholder="e.g. gogamukh.books"
+                value={loginId}
+                onChange={(e) => setLoginId(e.target.value)}
+              />
+            </label>
+            <label>
+              Password
+              <input
+                name="password"
+                type={showPassword ? "text" : "password"}
+                required
+                maxLength={128}
+                autoComplete="current-password"
+              />
+            </label>
+            <label>
+              Set or update 4-digit quick PIN (optional)
+              <input
+                name="pin"
+                type={showPassword ? "text" : "password"}
+                inputMode="numeric"
+                maxLength={4}
+                autoComplete="off"
+                placeholder="4 digits for quick unlock on this device"
+              />
+            </label>
+            <div>
+              <button
+                type="button"
+                className="seller-link"
+                onClick={() => setShowPassword((v) => !v)}
+              >
+                {showPassword ? "Hide password & PIN" : "Show password & PIN"}
+              </button>
+            </div>
+            {task.error && <div className="seller-notice" role="alert">{task.error}</div>}
+            <button className="seller-btn" disabled={task.busy}>
+              {task.busy ? "Signing in…" : "Sign in to seller desk"}
+            </button>
+          </form>
+        )}
+
+        {mode === "pin" && (
+          <form
+            className="seller-form"
+            onSubmit={(e) => {
+              const data = form(e);
+              void task.run(async () => {
+                setInfo("");
+                const id = field(data, "loginId").toLowerCase();
+                if (!/^[a-z]([a-z0-9]|[._-][a-z0-9])*$/.test(id) || id.length < 5 || id.length > 24) {
+                  throw Error("Enter a valid seller login ID (5–24 characters).");
+                }
+                const pin = field(data, "pin");
+                if (!/^\d{4}$/.test(pin)) throw Error("Enter your 4-digit PIN.");
+                rememberLoginId(id);
+                try {
+                  await read(
+                    api.POST("/auth/seller/login/pin", {
+                      body: { loginId: id, pin },
+                    }),
+                  );
+                } catch (err) {
+                  if (err instanceof ApiError && err.status === 401 && err.message.toLowerCase().includes("password")) {
+                    setMode("password");
+                    setInfo("This device needs a password sign-in first to trust it for PIN login.");
+                    return;
+                  }
+                  throw err;
+                }
+                refresh();
+              });
+            }}
+          >
+            <label>
+              Seller login ID
+              <input
+                name="loginId"
+                required
+                minLength={5}
+                maxLength={24}
+                autoComplete="username"
+                placeholder="e.g. gogamukh.books"
+                value={loginId}
+                onChange={(e) => setLoginId(e.target.value)}
+              />
+            </label>
+            <label>
+              4-digit PIN
+              <input
+                name="pin"
+                type={showPassword ? "text" : "password"}
+                inputMode="numeric"
+                required
+                maxLength={4}
+                autoComplete="off"
+                placeholder="••••"
+              />
+            </label>
+            <div>
+              <button
+                type="button"
+                className="seller-link"
+                onClick={() => setShowPassword((v) => !v)}
+              >
+                {showPassword ? "Hide PIN" : "Show PIN"}
+              </button>
+            </div>
+            {task.error && <div className="seller-notice" role="alert">{task.error}</div>}
+            <button className="seller-btn" disabled={task.busy}>
+              {task.busy ? "Verifying PIN…" : "Sign in with PIN"}
+            </button>
+          </form>
+        )}
+
+        {mode === "activate" && (
+          <form
+            className="seller-form"
+            onSubmit={(e) => {
+              const data = form(e);
+              void task.run(async () => {
+                setInfo("");
+                const rawCode = field(data, "code");
+                if (rawCode.length < 16 || rawCode.length > 40) {
+                  throw Error("Enter the activation code given by the NijoMart admin team (16–40 characters).");
+                }
+                const password = String(data.get("password") ?? "");
+                if (password.length < 8 || password.length > 128) {
+                  throw Error("Use 8–128 characters for your password.");
+                }
+                if (
+                  !/\p{Lu}/u.test(password) ||
+                  !/\p{Ll}/u.test(password) ||
+                  !/\p{N}/u.test(password) ||
+                  !/[^\p{L}\p{N}\s\p{C}]/u.test(password)
+                ) {
+                  throw Error("Password needs an uppercase letter, a lowercase letter, a number and a special character.");
+                }
+                if (/^(.)\1+$/.test(password)) {
+                  throw Error("Do not repeat the same character for your password.");
+                }
+                const pin = field(data, "pin");
+                if (!/^\d{4}$/.test(pin)) {
+                  throw Error("Choose a 4-digit quick PIN.");
+                }
+                await read(
+                  api.POST("/auth/operator/activate", {
+                    body: {
+                      code: rawCode,
+                      password,
+                      pin,
+                      deviceId: sellerDeviceId(),
+                    },
+                  }),
+                );
+                refresh();
+              });
+            }}
+          >
+            <label>
+              Admin-issued activation code
+              <input
+                name="code"
+                required
+                minLength={16}
+                maxLength={40}
+                autoComplete="off"
+                placeholder="Paste your one-time activation code"
+                value={code}
+                onChange={(e) => setCode(e.target.value)}
+              />
+            </label>
+            <label>
+              Create password
+              <input
+                name="password"
+                type={showPassword ? "text" : "password"}
+                required
+                minLength={8}
+                maxLength={128}
+                autoComplete="new-password"
+              />
+              <small className="seller-hint">
+                8–128 characters with uppercase, lowercase, number and special character.
+              </small>
+            </label>
+            <label>
+              Choose a 4-digit quick PIN
+              <input
+                name="pin"
+                type={showPassword ? "text" : "password"}
+                inputMode="numeric"
+                required
+                maxLength={4}
+                autoComplete="off"
+                placeholder="Avoid simple PINs like 1234"
+              />
+            </label>
+            <div>
+              <button
+                type="button"
+                className="seller-link"
+                onClick={() => setShowPassword((v) => !v)}
+              >
+                {showPassword ? "Hide password & PIN" : "Show password & PIN"}
+              </button>
+            </div>
+            {task.error && <div className="seller-notice" role="alert">{task.error}</div>}
+            <button className="seller-btn" disabled={task.busy}>
+              {task.busy ? "Activating…" : "Activate & sign in"}
+            </button>
+          </form>
+        )}
+      </div>
+
       <div className="seller-card seller-gap">
-        <div className="seller-shop-id"><span className="seller-shop-mark"><Store size={20}/></span><div><strong>Partner workspace</strong><p className="seller-subtitle">Use the phone number registered with your NijoMart shop.</p></div></div>
+        <div className="seller-shop-id">
+          <span className="seller-shop-mark"><Store size={20}/></span>
+          <div>
+            <strong>Partner workspace</strong>
+            <p className="seller-subtitle">
+              Accounts are created and approved by the NijoMart admin team. Use your activation code the first time, then sign in with your login ID.
+            </p>
+          </div>
+        </div>
       </div>
     </div>
   );
