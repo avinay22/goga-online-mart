@@ -145,6 +145,28 @@ describe('operator onboarding (Checkpoint 4)', () => {
     expect((await online()).statusCode).toBeGreaterThanOrEqual(400);
   });
 
+  it('can onboard a revoked driver again even after they used the password reset email', async () => {
+    const a = await approved(driverBody);
+    await activate(await issue(a.id));
+    await post('/driver/email/verify', { token: mail[0]!.link.split('token=').pop()! });
+    const grant = (await get(BASE, anish)).json().applications[0].grantVersion as number;
+    expect((await post(`/admin/operators/${a.userId}/revoke`, { role: 'driver', version: grant, reason: 'Stopped driving' }, anish)).statusCode).toBe(200);
+    await post('/driver/password/forgot', { email: driverBody.email });
+    const reset = await post('/driver/password/reset', { token: mail.at(-1)!.link.split('token=').pop()!, newPassword: PASSWORD });
+    expect(reset.statusCode, reset.body).toBe(200);
+    // The new password must not restore access, and must not block a fresh application either.
+    const signedIn = await post('/driver/login', { phone: driverBody.phone, password: PASSWORD, deviceId: 'their-phone' });
+    if (signedIn.statusCode === 200) expect((await get('/driver/availability', signedIn.json().token)).statusCode).toBe(401);
+    await approved(driverBody);
+  });
+
+  it('refuses customer registration over an onboarded operator phone', async () => {
+    await approved(sellerBody());
+    const res = await post('/auth/customer/register', { phone: '+919811111111', confirmPhone: '+919811111111',
+      fullName: 'Someone', password: PASSWORD, pin: PIN, deviceId: 'x-phone' });
+    expect(res.statusCode).toBe(409);
+  });
+
   it('refuses self-onboarding and a single admin doing both steps, except the audited emergency path', async () => {
     expect((await post(BASE, sellerBody('+919800000001'), anish)).statusCode).toBe(403);
     const id = (await post(BASE, sellerBody(), anish)).json().id;

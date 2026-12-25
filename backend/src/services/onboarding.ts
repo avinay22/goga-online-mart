@@ -142,7 +142,8 @@ export class OnboardingService {
       const profile = a.role === 'driver'
         ? (await c.query<{ status: string }>('SELECT status FROM driver_profiles WHERE user_id=$1', [user.id])).rows[0] : undefined;
       // An existing credential is never replaced through onboarding.
-      if (grant?.status === 'active' || (a.role === 'driver' && user.password_hash && profile))
+      // A revoked driver may have set a password by email since; that gives no access and must not block this.
+      if (grant?.status === 'active' || (a.role === 'driver' && user.password_hash && profile && grant?.status !== 'revoked'))
         throw conflict('This person already has a sign-in for that role.');
 
       if (a.role === 'seller') {
