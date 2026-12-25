@@ -27,11 +27,16 @@ export const approveBody = z.object({ version, emergencyReason: reason.optional(
 export const versionBody = z.object({ version }).strict();
 export const closeBody = z.object({ version, reason }).strict();
 export const revokeBody = z.object({ role: z.enum(['seller', 'driver']), version: z.number().int().min(0), reason }).strict();
+export const driverApprovalBody = z.object({
+  documentsChecked: z.literal(true), vehicleNumber: z.string().trim().toUpperCase().regex(/^[A-Z0-9]{5,16}$/).optional(),
+  validUntil: z.string().date().optional(), reason,
+}).strict();
 export const activateBody = z.object({ code: z.string().trim().min(16).max(40), password, pin, deviceId }).strict();
 export const sellerLoginBody = z.object({ loginId: loginIdSchema, password, deviceId, pin: pin.optional(), deviceToken: deviceToken.optional() }).strict();
 export const sellerPinBody = z.object({ loginId: loginIdSchema, pin, deviceToken }).strict();
 
-export function registerOnboarding(app: FastifyInstance, pool: Pool, pepper: string, clock: () => number, service: OnboardingService) {
+export function registerOnboarding(app: FastifyInstance, pool: Pool, pepper: string, clock: () => number, service: OnboardingService,
+  sendDriverEmailCheck: (userId: string) => Promise<void>) {
   // Operations or super admin, with a fresh sign-in for every change.
   const read = { preHandler: adminGuard(pool, pepper, clock, ['operations']) };
   const write = { preHandler: adminGuard(pool, pepper, clock, ['operations'], true) };
@@ -61,7 +66,16 @@ export function registerOnboarding(app: FastifyInstance, pool: Pool, pepper: str
     return service.revoke(actor(req), target(req), b.role, b.version, b.reason);
   });
 
-  app.post('/auth/operator/activate', async (req) => service.activate(activateBody.parse(req.body), req.rateLimitIp));
+  app.post('/admin/onboarding/drivers/:id/approve', write, async (req) =>
+    service.approveDriver(actor(req), target(req), driverApprovalBody.parse(req.body)));
+
+  app.post('/auth/operator/activate', async (req) => {
+    const result = await service.activate(activateBody.parse(req.body), req.rateLimitIp);
+    // Sent after the activation has committed; a mail failure never undoes it (the driver can resend).
+    if (result.role === 'driver') await sendDriverEmailCheck(result.user.id).catch((error: unknown) =>
+      req.log.error({ error: error instanceof Error ? error.message : 'unknown' }, 'Driver verification email delivery failed'));
+    return result;
+  });
   app.post('/auth/seller/login', async (req) => service.login(sellerLoginBody.parse(req.body), req.rateLimitIp));
   app.post('/auth/seller/login/pin', async (req) => service.loginPin(sellerPinBody.parse(req.body), req.rateLimitIp));
 }

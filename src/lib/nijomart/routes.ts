@@ -112,6 +112,11 @@ export const routes = [
   ],
   [
     "POST",
+    "/admin/onboarding/drivers/{id}/approve",
+    "AdminBearer"
+  ],
+  [
+    "POST",
     "/auth/operator/activate",
     "public"
   ],
@@ -159,6 +164,11 @@ export const routes = [
     "POST",
     "/driver/email/verify",
     "public"
+  ],
+  [
+    "POST",
+    "/driver/email/resend",
+    "DeviceBearer"
   ],
   [
     "POST",

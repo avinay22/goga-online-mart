@@ -123,14 +123,14 @@ Known gaps:
 - Public routes: `/auth/operator/activate`, `/auth/seller/login`, `/auth/seller/login/pin`.
 - Driver credentials stay in `users.password_hash`/`pin_hash`, so phone sign-in is unchanged. Seller credentials are new tables.
 - With SMS off, OTP routes, `/seller/apply` and `/driver/register` are refused.
+- Activating a driver sends the email check; `POST /driver/email/resend` sends it again (three an hour).
+- `POST /admin/onboarding/drivers/{id}/approve` approves an activated driver from documents checked off the system (migration 46). One fresh operations or super admin, because the role grant already had two. After the recorded expiry the driver receives no new work.
 
 Not built yet:
 
 1. Email delivery of codes and the page behind a tap-to-open link. Codes are sent by hand.
 2. Admin screens or CLI.
-3. Manual driver approval: the existing review still expects a document packet, so an onboarded driver stays pending in production.
-4. A driver activated by code has an unverified email and cannot go online until it is verified; no verification email is sent by activation.
-5. Changing a login ID, adding a customer login, forgotten-password reset.
+3. Changing a login ID, adding a customer login, forgotten-password reset.
 
 ## 5. Account matching, recovery and adding customer login
 

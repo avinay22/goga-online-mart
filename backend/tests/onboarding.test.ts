@@ -13,10 +13,12 @@ const shop = { name: 'Matrix Shop', addressText: 'Market road, Gogamukh', lat: 2
 
 describe('operator onboarding (Checkpoint 4)', () => {
   let db: ScratchDatabase, app: FastifyInstance, now: number, anish: string, avinay: string, anishId: string, ip: number;
+  let mail: { to: string; link: string }[];
   beforeEach(async () => {
-    db = await createScratchDatabase(true); now = Date.parse('2026-12-24T10:00:00Z'); ip = 1;
+    db = await createScratchDatabase(true); now = Date.parse('2026-12-24T10:00:00Z'); ip = 1; mail = [];
     app = db.registerApp(await buildApp({ pool: db.pool, authTokenPepper: PEPPER, otpPepper: 'fixture-otp-pepper-0123456789',
-      corsOrigin: 'http://localhost:3000', logLevel: 'silent', nowFn: () => now }));
+      corsOrigin: 'http://localhost:3000', logLevel: 'silent', nowFn: () => now,
+      emailSender: { sendEmail: async (to: string, _purpose: string, link: string) => { mail.push({ to, link }); } } }));
     const admin = async (phone: string) => {
       const id = (await db.pool.query('INSERT INTO users(phone) VALUES($1) RETURNING id', [phone])).rows[0].id as string;
       return { id, token: await adminSession(db.pool, PEPPER, id, now) };
@@ -112,6 +114,35 @@ describe('operator onboarding (Checkpoint 4)', () => {
     expect(password.statusCode, password.body).toBe(200);
     const quick = await post('/driver/login/pin', { phone: driverBody.phone, pin: PIN, deviceId: 'their-phone' });
     expect(quick.statusCode, quick.body).toBe(200);
+  });
+
+  it('emails the driver a check, then lets an admin approve from documents seen in person', async () => {
+    const a = await approved(driverBody);
+    const session = (await activate(await issue(a.id))).json().token as string;
+    expect(mail.map((m) => m.to)).toEqual([driverBody.email]);
+    const body = { documentsChecked: true, vehicleNumber: 'AS22AB1234', validUntil: '2027-01-31', reason: 'Licence and ID seen in person' };
+    const approve = (extra: object = {}) => post(`/admin/onboarding/drivers/${a.userId}/approve`, { ...body, ...extra }, anish);
+    expect((await approve()).statusCode).toBe(409); // email not verified yet
+    expect((await post('/driver/email/resend', {}, session)).statusCode).toBe(200);
+    expect(mail).toHaveLength(2);
+    expect((await post('/driver/email/resend', {}, session)).statusCode).toBe(200);
+    expect((await post('/driver/email/resend', {}, session)).statusCode).toBe(200);
+    expect(mail).toHaveLength(3); // at most three an hour
+    const token = mail[2]!.link.split('token=').pop()!;
+    expect((await post('/driver/email/verify', { token })).statusCode).toBe(200);
+    expect((await approve({ validUntil: '2026-12-01' })).statusCode).toBe(400);
+    expect((await approve({ validUntil: undefined })).statusCode).toBe(400);
+    const support = await staff('+919800000010', 'support');
+    expect((await post(`/admin/onboarding/drivers/${a.userId}/approve`, body, support.token)).statusCode).toBe(403);
+    const done = await approve();
+    expect(done.statusCode, done.body).toBe(200);
+    const online = () => app.inject({ method: 'PUT', url: '/driver/availability', headers: { authorization: 'Bearer ' + session },
+      payload: { lat: 27.4, lng: 94.3, accuracyM: 10, capturedAt: new Date(now).toISOString(), mocked: false } });
+    const first = await online();
+    expect(first.statusCode, first.body).toBe(200);
+    // After the recorded expiry (and with a session that is still valid) the driver cannot go online.
+    await db.pool.query("UPDATE driver_manual_checks SET valid_until='2026-12-23'");
+    expect((await online()).statusCode).toBeGreaterThanOrEqual(400);
   });
 
   it('refuses self-onboarding and a single admin doing both steps, except the audited emergency path', async () => {

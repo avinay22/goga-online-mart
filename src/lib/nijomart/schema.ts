@@ -336,6 +336,22 @@ head?: never;
 patch?: never;
 trace?: never;
 };
+"/admin/onboarding/drivers/{id}/approve": {
+parameters: {
+query?: never;
+header?: never;
+path?: never;
+cookie?: never;
+};
+get?: never;
+put?: never;
+post: operations["postAdminOnboardingDriversByIdApprove"];
+delete?: never;
+options?: never;
+head?: never;
+patch?: never;
+trace?: never;
+};
 "/auth/operator/activate": {
 parameters: {
 query?: never;
@@ -442,6 +458,22 @@ cookie?: never;
 get?: never;
 put?: never;
 post: operations["postDriverEmailVerify"];
+delete?: never;
+options?: never;
+head?: never;
+patch?: never;
+trace?: never;
+};
+"/driver/email/resend": {
+parameters: {
+query?: never;
+header?: never;
+path?: never;
+cookie?: never;
+};
+get?: never;
+put?: never;
+post: operations["postDriverEmailResend"];
 delete?: never;
 options?: never;
 head?: never;
@@ -3767,6 +3799,45 @@ version: number;
 500: components["responses"]["Error500"];
 };
 };
+postAdminOnboardingDriversByIdApprove: {
+parameters: {
+query?: never;
+header?: never;
+path: {
+id: string;
+};
+cookie?: never;
+};
+requestBody: {
+content: {
+"application/json": {
+documentsChecked: true;
+vehicleNumber?: string;
+validUntil?: string;
+reason: string;
+};
+};
+};
+responses: {
+200: {
+headers: {
+[name: string]: unknown;
+};
+content: {
+"application/json": {
+ok: true;
+};
+};
+};
+400: components["responses"]["Error400"];
+401: components["responses"]["Error401"];
+403: components["responses"]["Error403"];
+404: components["responses"]["Error404"];
+409: components["responses"]["Error409"];
+429: components["responses"]["Error429"];
+500: components["responses"]["Error500"];
+};
+};
 postAuthOperatorActivate: {
 parameters: {
 query?: never;
@@ -4105,6 +4176,32 @@ ok: true;
 };
 400: components["responses"]["Error400"];
 401: components["responses"]["Error401"];
+409: components["responses"]["Error409"];
+429: components["responses"]["Error429"];
+500: components["responses"]["Error500"];
+};
+};
+postDriverEmailResend: {
+parameters: {
+query?: never;
+header?: never;
+path?: never;
+cookie?: never;
+};
+requestBody?: never;
+responses: {
+200: {
+headers: {
+[name: string]: unknown;
+};
+content: {
+"application/json": {
+ok: true;
+};
+};
+};
+401: components["responses"]["Error401"];
+403: components["responses"]["Error403"];
 409: components["responses"]["Error409"];
 429: components["responses"]["Error429"];
 500: components["responses"]["Error500"];

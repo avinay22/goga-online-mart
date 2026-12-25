@@ -166,6 +166,34 @@ export class DriverAuthService {
     return { ok: true };
   }
 
+  /** Sends (again) the email check for a driver whose address is not verified yet. At most three an hour. */
+  async sendEmailCheck(userId: string): Promise<void> {
+    const tokenMinutes = await this.settings.getPositiveIntSetting('auth.email_token_minutes');
+    const nowMs = this.nowFn(), token = generateEmailToken();
+    const client = await this.pool.connect();
+    let email: string | undefined;
+    try {
+      await client.query('BEGIN');
+      email = (await client.query<{ email: string }>(
+        'SELECT "email" FROM "users" WHERE "id" = $1 AND "email" IS NOT NULL AND "email_verified_at" IS NULL FOR UPDATE', [userId])).rows[0]?.email;
+      const sent = (await client.query<{ count: number }>(
+        `SELECT COUNT(*)::int AS "count" FROM "email_tokens" WHERE "user_id" = $1 AND "purpose" = 'verify_email' AND "created_at" > $2`,
+        [userId, new Date(nowMs - 3_600_000)])).rows[0]!.count;
+      if (sent >= 3) email = undefined;
+      if (email) await client.query(
+        `INSERT INTO "email_tokens" ("user_id", "email", "purpose", "token_hash", "created_at", "expires_at")
+         VALUES ($1, $2, 'verify_email', $3, $4, $5)`,
+        [userId, email, hashEmailToken(this.authTokenPepper, token), new Date(nowMs), new Date(nowMs + tokenMinutes * 60_000)]);
+      await client.query('COMMIT');
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw err;
+    } finally {
+      client.release();
+    }
+    if (email) await this.sendEmail(email, 'verify_email', token);
+  }
+
   async verifyEmail(token: string): Promise<{ ok: true }> {
     const client = await this.pool.connect();
     try {

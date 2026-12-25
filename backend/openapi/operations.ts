@@ -145,6 +145,9 @@ route(`post ${appPath}/{id}/notice-sent`, 'Record that the account activated not
 route('post /admin/operators/{id}/revoke', 'Remove one seller or driver role', ops, obj({ ok: z.literal(true), version: n }),
   { body: onboarding.revokeBody, errors: changed, note: needsFresh + ' Refused while orders or trips are active. {id} is the user ID.',
     example: { role: 'driver', version: 2, reason: 'Stopped working with NijoMart' } });
+route('post /admin/onboarding/drivers/{id}/approve', 'Approve an onboarded driver from documents checked off the system', ops, ok,
+  { body: onboarding.driverApprovalBody, errors: changed, note: needsFresh + ' {id} is the user ID. validUntil is the earliest expiry; the driver stops receiving work after it.',
+    example: { documentsChecked: true, vehicleNumber: 'AS22AB1234', validUntil: '2027-12-31', reason: 'Licence and ID seen in person' } });
 route('post /auth/operator/activate', 'Use a one-time code to set a password and PIN', guest,
   obj({ role: z.enum(['seller', 'driver']), ...operatorSession.shape }),
   { body: onboarding.activateBody, errors: [400, 401, 409, 429],
@@ -176,6 +179,8 @@ route('post /driver/email/verify', 'Confirm the email link', guest, ok, {
   body: driver.tokenBodySchema,
   errors: [401],
 });
+route('post /driver/email/resend', 'Send the driver email check again', driverSession, ok,
+  { errors: [429], note: 'At most three emails an hour; does nothing once the address is verified.' });
 route('post /driver/login', 'Sign in with a driver password', guest, login, {
   body: driver.passwordLoginBodySchema,
   errors: [401],

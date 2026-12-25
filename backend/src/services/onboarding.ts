@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
+import { noOpenOffboarding } from '../routes/driver-offboarding.js';
 import { ForbiddenError, HttpError, RateLimitError, UnauthorizedError } from '../errors.js';
 import { passwordProblem, PASSWORD_MESSAGE } from '../security/password-policy.js';
 import { generateOpaqueToken, hmacSha256Hex } from './crypto.js';
@@ -255,6 +256,43 @@ export class OnboardingService {
       await c.query("UPDATE operator_applications SET status='cancelled',version=version+1 WHERE user_id=$1 AND role=$2 AND status='approved'", [userId, role]);
       await this.audit(c, actor.userId, userId, 'onboarding.revoke', { role, reason });
       return { ok: true as const, version: version + 1 };
+    });
+  }
+
+  /** Final driver approval from documents seen in person, for manually enrolled drivers. */
+  async approveDriver(actor: Actor, userId: string, input: { vehicleNumber?: string | undefined; validUntil?: string | undefined; reason: string }) {
+    return transaction(this.pool, async (c) => {
+      if (actor.userId === userId) throw new ForbiddenError('You cannot approve your own account');
+      const d = (await c.query<{ phone: string; status: string; verified: boolean; motor: boolean }>(
+        `SELECT u.phone,d.status,u.email_verified_at IS NOT NULL AS verified,v.requires_licence AS motor
+         FROM driver_profiles d JOIN users u ON u.id=d.user_id JOIN vehicle_config v ON v.vehicle_type=d.vehicle_type
+         WHERE d.user_id=$1 AND u.is_active AND u.deleted_at IS NULL FOR UPDATE OF d,u`, [userId])).rows[0];
+      if (!d) throw new HttpError(404, 'Driver not found');
+      await this.refuseSelf(c, actor, d.phone);
+      // Only drivers who came through onboarding and activated their own sign-in.
+      const grant = await c.query("SELECT 1 FROM operator_role_grants WHERE user_id=$1 AND role='driver' AND status='active'", [userId]);
+      if (!grant.rowCount) throw conflict('This driver has not activated an onboarded account.');
+      // 'approved' is allowed so that a renewed licence can be recorded.
+      if (d.status !== 'pending' && d.status !== 'approved') throw conflict('This driver cannot be approved now.');
+      if (!d.verified) throw conflict('The driver has not verified their email yet.');
+      const free = await c.query('SELECT 1 WHERE ' + noOpenOffboarding('$1::uuid'), [userId]);
+      if (!free.rowCount) throw conflict('Resolve the offboarding request first.');
+      if ((await c.query("SELECT 1 FROM trips WHERE driver_id=$1 AND status IN ('assigned','in_progress')", [userId])).rowCount)
+        throw conflict('Resolve the active trip first.');
+      const number = input.vehicleNumber || null;
+      if (d.motor ? !number || !input.validUntil : !!number)
+        throw new HttpError(400, 'A motor vehicle needs a registration and the earliest document expiry; a cycle has no registration.');
+      if (input.validUntil && (await c.query("SELECT 1 WHERE $1::date<timezone('Asia/Kolkata',$2::timestamptz)::date",
+        [input.validUntil, this.now()])).rowCount) throw new HttpError(400, 'These documents have expired.');
+      await c.query(`INSERT INTO driver_manual_checks(driver_id,checked_by,checked_at,valid_until) VALUES($1,$2,$3,$4)
+        ON CONFLICT(driver_id) DO UPDATE SET checked_by=excluded.checked_by,checked_at=excluded.checked_at,valid_until=excluded.valid_until`,
+      [userId, actor.userId, this.now(), input.validUntil ?? null]);
+      await c.query(`UPDATE driver_profiles SET status='approved',vehicle_number=$2,approved_at=$3,approved_by=$4,
+        review_state='verified',review_note=$5,review_version=gen_random_uuid() WHERE user_id=$1`,
+      [userId, number, this.now(), actor.userId, input.reason]);
+      await this.audit(c, actor.userId, userId, 'onboarding.driver_approved',
+        { documentsChecked: true, validUntil: input.validUntil ?? null, reason: input.reason });
+      return { ok: true as const };
     });
   }
 

@@ -238,7 +238,8 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   const onboarding = new OnboardingService(options.pool, settings, options.authTokenPepper, nowFn);
   registerCustomerAuth(app, options.pool, options.authTokenPepper, nowFn,
     new CustomerAuthService(options.pool, settings, options.authTokenPepper, nowFn), onboarding);
-  registerOnboarding(app, options.pool, options.authTokenPepper, nowFn, onboarding);
+  registerOnboarding(app, options.pool, options.authTokenPepper, nowFn, onboarding,
+    (userId) => driverAuthService.sendEmailCheck(userId));
   registerAuthRoutes(app, {
     pool: options.pool,
     otpService,

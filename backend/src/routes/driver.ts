@@ -71,6 +71,16 @@ export function registerDriverRoutes(
     }
   });
 
+  app.post('/driver/email/resend', { preHandler: [requireDriver] }, async (request, reply) => {
+    try {
+      await deps.service.sendEmailCheck(request.auth!.userId);
+    } catch (err) {
+      if (!(err instanceof EmailDeliveryError)) throw err;
+      request.log.error({ error: err.message }, 'Driver verification email delivery failed');
+    }
+    return reply.code(200).send({ ok: true });
+  });
+
   app.post('/driver/email/verify', async (request, reply) => {
     const body = tokenBodySchema.parse(request.body);
     return reply.code(200).send(await deps.service.verifyEmail(body.token));
