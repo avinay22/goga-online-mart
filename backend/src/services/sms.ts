@@ -1,9 +1,17 @@
+import { HttpError } from '../errors.js';
+
 /**
  * Abstraction over SMS delivery providers so no provider key or SDK is coupled to auth logic.
  */
 export interface SmsSender {
   validateRecipient?(phone: string): void;
   sendOtp(phone: string, code: string): Promise<void>;
+}
+
+/** Explicitly disabled SMS: never simulate or deliver a code. */
+export class DisabledSmsSender implements SmsSender {
+  validateRecipient(): never { throw new HttpError(503, 'SMS verification is unavailable'); }
+  async sendOtp(): Promise<void> { this.validateRecipient(); }
 }
 
 /**

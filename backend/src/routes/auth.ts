@@ -19,6 +19,8 @@ const verifyOtpBodySchema = z.object({
     .regex(/^[0-9]{4,10}$/, 'Invalid OTP code format'),
   deviceId: z.string().trim().min(4).max(128),
   fullName: z.string().trim().min(1).max(120).optional(),
+  // Which panel is signing in. driver_register always gives a driver session.
+  audience: z.enum(['customer', 'seller']).optional(),
 });
 
 export function registerAuthRoutes(

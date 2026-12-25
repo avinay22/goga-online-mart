@@ -26,6 +26,111 @@ export const routes = [
     "DeviceBearer"
   ],
   [
+    "POST",
+    "/auth/customer/register",
+    "public"
+  ],
+  [
+    "POST",
+    "/auth/customer/login",
+    "public"
+  ],
+  [
+    "POST",
+    "/auth/customer/login/pin",
+    "public"
+  ],
+  [
+    "GET",
+    "/auth/customer/status",
+    "DeviceBearer"
+  ],
+  [
+    "POST",
+    "/auth/customer/phone-verification",
+    "DeviceBearer"
+  ],
+  [
+    "GET",
+    "/admin/customer-phone-verifications",
+    "AdminBearer"
+  ],
+  [
+    "POST",
+    "/admin/customer-phone-verifications/{id}/approve",
+    "AdminBearer"
+  ],
+  [
+    "POST",
+    "/admin/auth-throttle/clear",
+    "AdminBearer"
+  ],
+  [
+    "POST",
+    "/admin/onboarding/applications",
+    "AdminBearer"
+  ],
+  [
+    "GET",
+    "/admin/onboarding/applications",
+    "AdminBearer"
+  ],
+  [
+    "POST",
+    "/admin/onboarding/applications/{id}/verify",
+    "AdminBearer"
+  ],
+  [
+    "POST",
+    "/admin/onboarding/applications/{id}/approve",
+    "AdminBearer"
+  ],
+  [
+    "POST",
+    "/admin/onboarding/applications/{id}/activation",
+    "AdminBearer"
+  ],
+  [
+    "POST",
+    "/admin/onboarding/applications/{id}/reject",
+    "AdminBearer"
+  ],
+  [
+    "POST",
+    "/admin/onboarding/applications/{id}/cancel",
+    "AdminBearer"
+  ],
+  [
+    "POST",
+    "/admin/onboarding/applications/{id}/notice-sent",
+    "AdminBearer"
+  ],
+  [
+    "POST",
+    "/admin/operators/{id}/revoke",
+    "AdminBearer"
+  ],
+  [
+    "POST",
+    "/admin/onboarding/drivers/{id}/approve",
+    "AdminBearer"
+  ],
+  [
+    "POST",
+    "/auth/operator/activate",
+    "public"
+  ],
+  [
+    "POST",
+    "/auth/seller/login",
+    "public"
+  ],
+  [
+    "POST",
+    "/auth/seller/login/pin",
+    "public"
+  ],
+  [
     "PUT",
     "/driver/push-token",
     "DeviceBearer"
@@ -59,6 +164,11 @@ export const routes = [
     "POST",
     "/driver/email/verify",
     "public"
+  ],
+  [
+    "POST",
+    "/driver/email/resend",
+    "DeviceBearer"
   ],
   [
     "POST",

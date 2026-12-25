@@ -51,6 +51,14 @@ describe('launch guards', () => {
     expect(() => loadEnv({ ...real, MSG91_OTP_VARIABLE: 'mobiles' })).toThrow();
     expect(() => loadEnv({ ...real, NODE_ENV: 'test' })).toThrow(/test must use mock/);
   });
+  it('permits explicitly disabled SMS but never uses mock in production', async () => {
+    const off=loadEnv({...real,SMS_PROVIDER:'off',MSG91_AUTH_KEY:'',MSG91_TEMPLATE_ID:''});
+    expect(off.SMS_PROVIDER).toBe('off');
+    const sms=configuredMessaging(off).smsSender;
+    await expect(sms.sendOtp('+919876541221','483729')).rejects.toThrow('SMS verification is unavailable');
+    expect(()=>loadEnv({...real,SMS_PROVIDER:'off'})).toThrow(/Remove MSG91/);
+    expect(()=>loadEnv({...real,SMS_PROVIDER:'off',MSG91_AUTH_KEY:'',MSG91_TEMPLATE_ID:'',EMAIL_PROVIDER:'mock'})).toThrow();
+  });
   it('refuses the production sender factory even if a caller bypasses environment parsing', () => {
     const env = loadEnv(staging);
     expect(() => configuredMessaging({ ...env, NODE_ENV: 'production' })).toThrow(/Production requires real messaging/);

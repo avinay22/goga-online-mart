@@ -89,7 +89,11 @@ export class ShopService {
   }
 
   async apply(userId: string, input: ShopApplication) {
-    return this.transaction(async (client) => {
+    return this.transaction((client) => this.applyIn(client, userId, input));
+  }
+
+  /** Same as apply, inside a transaction the caller already holds. */
+  async applyIn(client: PoolClient, userId: string, input: ShopApplication) {
       // Lock the user so a double tap cannot create two shops.
       await client.query('SELECT 1 FROM "users" WHERE "id" = $1 FOR NO KEY UPDATE', [userId]);
       const existing = await this.findOwn(client, userId);
@@ -129,7 +133,6 @@ export class ShopService {
         );
       }
       return toShop((await this.findOwn(client, userId))!);
-    });
   }
 
   async getOwn(userId: string) {

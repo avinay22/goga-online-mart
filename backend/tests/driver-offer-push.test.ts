@@ -29,8 +29,8 @@ describe('Driver offer push worker (real PostgreSQL, fake provider)', () => {
     if(status!=='customer') await db.pool.query("INSERT INTO driver_profiles(user_id,vehicle_type,bag_capacity_units,status) VALUES($1,'bike',3,$2)",[id,status]);
     const bearer=generateOpaqueToken();
     const sessionId=(await db.pool.query(`
-      INSERT INTO device_sessions(user_id,device_id_hash,refresh_hash,expires_at,password_login_at)
-      VALUES($1,$2,$3,$4,$5) RETURNING id
+      INSERT INTO device_sessions(user_id,device_id_hash,refresh_hash,expires_at,password_login_at,audience)
+      VALUES($1,$2,$3,$4,$5,'driver') RETURNING id
     `,[id,randomUUID(),hmacSha256Hex(pepper,bearer),new Date(now+3600_000),password?new Date(now):null])).rows[0].id;
     return { id,sessionId,bearer };
   }
@@ -70,7 +70,7 @@ describe('Driver offer push worker (real PostgreSQL, fake provider)', () => {
     expect((await register(other,token(2))).statusCode).toBe(200);
     const secondBearer=generateOpaqueToken();
     const secondSession=(await db.pool.query(
-      "INSERT INTO device_sessions(user_id,device_id_hash,refresh_hash,expires_at,password_login_at) VALUES($1,$2,$3,$4,$5) RETURNING id",
+      "INSERT INTO device_sessions(user_id,device_id_hash,refresh_hash,expires_at,password_login_at,audience) VALUES($1,$2,$3,$4,$5,'driver') RETURNING id",
       [d.id,randomUUID(),hmacSha256Hex(pepper,secondBearer),new Date(now+3600_000),new Date(now)]
     )).rows[0].id;
     const second={id:d.id,sessionId:secondSession,bearer:secondBearer};

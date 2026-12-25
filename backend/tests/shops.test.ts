@@ -38,8 +38,8 @@ describe('shop application and approval (real Postgres)', () => {
     );
     const token = generateOpaqueToken();
     await db.pool.query(
-      `INSERT INTO device_sessions (user_id, device_id_hash, refresh_hash, expires_at)
-       VALUES ($1, $2, $3, now() + interval '1 day')`,
+      `INSERT INTO device_sessions (user_id, device_id_hash, refresh_hash, expires_at, audience)
+       VALUES ($1, $2, $3, now() + interval '1 day', 'seller')`,
       [res.rows[0]!.id, phone, hmacSha256Hex(PEPPER, token)],
     );
     return { id: res.rows[0]!.id, phone, token: isAdmin ? await adminSession(db.pool, PEPPER, res.rows[0]!.id) : token };

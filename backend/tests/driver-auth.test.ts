@@ -116,8 +116,8 @@ describe('Driver registration and credential auth (real Postgres)', () => {
     const deviceId = `device-${userId.slice(0, 8)}`;
     await db.pool.query(
       `INSERT INTO "device_sessions"
-         ("user_id", "device_id_hash", "refresh_hash", "expires_at")
-       VALUES ($1, $2, $3, $4)`,
+         ("user_id", "device_id_hash", "refresh_hash", "expires_at", "audience")
+       VALUES ($1, $2, $3, $4, 'driver')`,
       [
         userId,
         hmacSha256Hex(AUTH_PEPPER, deviceId),
@@ -311,7 +311,9 @@ describe('Driver registration and credential auth (real Postgres)', () => {
     ).json();
     expect(otp.token).toBeTruthy();
     expect((await availability(otp.token, 'PUT', point())).statusCode).toBe(403);
-    expect((await db.pool.query('SELECT * FROM driver_locations_current')).rowCount).toBe(0);
+    // The OTP made a separate customer session; the driver's own session and location are untouched.
+    expect((await availability(token, 'GET')).statusCode).toBe(200);
+    expect((await db.pool.query('SELECT * FROM driver_locations_current')).rowCount).toBe(1);
   });
 
   it('enforces every password rule and stores an Argon2id hash', async () => {
