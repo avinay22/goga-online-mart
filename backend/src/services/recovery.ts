@@ -96,13 +96,38 @@ export async function adminConfirmReturned(c:PoolClient,id:string,actor:string,n
   return {shopOrderId:shop,items:result.rows.map(r=>r.item_id)};
 }
 
+// Waits after the 1st to 4th failure. The 5th failure stops automatic retries.
+const RETRY_MINUTES=[1,5,15,60];
+
+// Runs after the failed transaction has rolled back. Database error text is never stored.
+async function recordFailure(pool:Pool,id:string,err:unknown,now:Date){
+  const e=err as {statusCode?:number;message?:string;code?:string}|null;
+  const reason=e?.statusCode===409&&e.message ? e.message : /^[A-Z0-9]{5}$/.test(e?.code??'') ? 'Database error '+e!.code : 'Unexpected error';
+  const row=(await pool.query(`UPDATE delivery_attempts SET resolve_failures=resolve_failures+1,resolve_error=$3,
+    resolve_next_at=$2::timestamptz+($4::int[])[resolve_failures+1]*interval '1 minute',
+    resolve_stopped_at=CASE WHEN resolve_failures>=cardinality($4::int[]) THEN $2::timestamptz END
+    WHERE id=$1 AND resolved_at IS NULL AND resolve_stopped_at IS NULL
+    AND (resolve_next_at IS NULL OR resolve_next_at<=$2) RETURNING resolve_failures,resolve_stopped_at`,
+    [id,now,reason,RETRY_MINUTES])).rows[0];
+  if(row?.resolve_stopped_at)console.error('ALERT: return resolution stopped, operations must review',id,reason);
+  else if(row)console.warn('Return resolution failed, will retry',id,row.resolve_failures,reason);
+}
+
+// Operations fixes the cause, then puts the attempt back in the queue. Audited by the caller.
+export async function retryResolution(c:PoolClient,id:string){
+  const result=await c.query(`UPDATE delivery_attempts SET resolve_failures=0,resolve_next_at=NULL,
+    resolve_stopped_at=NULL,resolve_error=NULL WHERE id=$1 AND resolved_at IS NULL AND resolve_stopped_at IS NOT NULL`,[id]);
+  if(!result.rowCount)conflict('This attempt is not waiting for a retry');
+}
+
 export async function recoverReturns(pool:Pool,clock=Date.now){
   const now=new Date(clock());
   await escalateReturns(pool,now);
   const due=await pool.query(`SELECT a.id,d.order_id FROM delivery_attempts a JOIN deliveries d ON a.delivery_id=d.id
     WHERE a.status='failed_customer_unavailable' AND a.resolved_at IS NULL AND d.status='failed'
     AND (a.retry_until IS NULL OR a.retry_until<=$1 OR a.retry_paid_at IS NOT NULL)
-    AND NOT EXISTS(SELECT FROM delivery_returns WHERE attempt_id=a.id AND state='pending')`,[now]);
+    AND NOT EXISTS(SELECT FROM delivery_returns WHERE attempt_id=a.id AND state='pending')
+    AND a.resolve_stopped_at IS NULL AND (a.resolve_next_at IS NULL OR a.resolve_next_at<=$1)`,[now]);
   for(const r of due.rows)await transaction(pool,async c=>{
     await c.query('SELECT id FROM orders WHERE id=$1 FOR UPDATE',[r.order_id]);
     const a=(await c.query(`SELECT a.*,d.mode,d.order_id FROM delivery_attempts a JOIN deliveries d ON a.delivery_id=d.id
@@ -146,5 +171,5 @@ export async function recoverReturns(pool:Pool,clock=Date.now){
     }
     await c.query('UPDATE delivery_attempts SET resolved_at=$2 WHERE id=$1',[a.id,now]);
     if(!a.retry_paid_at) await allocateRecoveredOrder(c,a.order_id,now);
-  }).catch(err=>console.error('Return resolution failed',r.id,err));
+  }).catch(err=>recordFailure(pool,r.id,err,now));
 }

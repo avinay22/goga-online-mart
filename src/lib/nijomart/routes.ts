@@ -612,6 +612,11 @@ export const routes = [
   ],
   [
     "POST",
+    "/admin/attempts/{id}/retry-resolution",
+    "AdminBearer"
+  ],
+  [
+    "POST",
     "/admin/refunds/{id}/retry",
     "AdminBearer"
   ],
