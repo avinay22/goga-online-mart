@@ -999,5 +999,35 @@ export const routes = [
     "POST",
     "/admin/problem-reports/{id}/resolve",
     "AdminBearer"
+  ],
+  [
+    "POST",
+    "/auth/recovery/request",
+    "public"
+  ],
+  [
+    "POST",
+    "/auth/recovery/reset",
+    "public"
+  ],
+  [
+    "GET",
+    "/admin/recovery/cases",
+    "AdminBearer"
+  ],
+  [
+    "POST",
+    "/admin/recovery/cases/{id}/verify",
+    "AdminBearer"
+  ],
+  [
+    "POST",
+    "/admin/recovery/cases/{id}/authorize",
+    "AdminBearer"
+  ],
+  [
+    "POST",
+    "/admin/recovery/cases/{id}/reject",
+    "AdminBearer"
   ]
 ] as const;

@@ -36,7 +36,7 @@ describe('Migrations and V1/V2 schema integrity (real Postgres)', () => {
     ).toBe('nijomart_test');
   });
 
-  it('applies migrations 1 to 24 and 30 to 47 on a fresh DB, verifies 78 public tables, and passes all SQL test suites', async () => {
+  it('applies migrations 1 to 24 and 30 to 48 on a fresh DB, verifies 79 public tables, and passes all SQL test suites', async () => {
     db = await createScratchDatabase(false);
 
     const firstRun = await runMigrations(db.pool, MIGRATIONS_DIR);
@@ -83,6 +83,7 @@ describe('Migrations and V1/V2 schema integrity (real Postgres)', () => {
       '20261224_000045_operator_activation.sql',
       '20261224_000046_driver_manual_checks.sql',
       '20261225_000047_return_resolution_retry.sql',
+      '20261226_000048_account_recovery.sql',
     ]);
     expect(firstRun.skipped).toEqual([]);
 
@@ -132,6 +133,7 @@ describe('Migrations and V1/V2 schema integrity (real Postgres)', () => {
       '20261224_000045_operator_activation.sql',
       '20261224_000046_driver_manual_checks.sql',
       '20261225_000047_return_resolution_retry.sql',
+      '20261226_000048_account_recovery.sql',
     ]);
 
     // 45 V1 tables + email_tokens + 6 from migration 4 + shop_fines + 3 admin tables + 5 account tables + delivery_returns + driver_problem_reports + seller_bill_runs + driver_offboarding_requests + cancelled_driver_payout_lines + two push tables = 68 public domain tables (plus schema_migrations with RLS enabled)
@@ -140,7 +142,7 @@ describe('Migrations and V1/V2 schema integrity (real Postgres)', () => {
        FROM pg_tables
        WHERE schemaname = 'public' AND tablename <> 'schema_migrations'`,
     );
-    expect(tableCountRes.rows[0]?.cnt).toBe(78);
+    expect(tableCountRes.rows[0]?.cnt).toBe(79);
     const rounding=(await db.pool.query(`SELECT seller_claim_charge(50000,50000,2500)::text AS full,
       seller_claim_charge(30000,60000,3000)::text AS partial,
       seller_claim_charge(1,2,1)::text AS half,
@@ -224,7 +226,7 @@ describe('Migrations and V1/V2 schema integrity (real Postgres)', () => {
       const idx = await db.pool.query("SELECT to_regclass('public.device_sessions_refresh_hash_idx')::text AS name");
       expect(idx.rows[0].name).toBe('device_sessions_refresh_hash_idx');
       const tables = await db.pool.query<{cnt:number}>("SELECT count(*)::int AS cnt FROM pg_tables WHERE schemaname='public' AND tablename<>'schema_migrations'");
-      expect(tables.rows[0]?.cnt).toBe(78);
+      expect(tables.rows[0]?.cnt).toBe(79);
     } finally {
       await fs.rm(olderDir,{recursive:true,force:true});
     }

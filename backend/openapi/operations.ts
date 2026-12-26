@@ -8,6 +8,7 @@ import { z } from 'zod';
 import * as auth from '../src/routes/auth.js';
 import * as customerAuth from '../src/routes/customer-auth.js';
 import * as onboarding from '../src/routes/onboarding.js';
+import * as accountRecovery from '../src/routes/account-recovery.js';
 import * as driver from '../src/routes/driver.js';
 import * as catalogue from '../src/routes/catalogue.js';
 import * as shops from '../src/routes/shops.js';
@@ -1221,3 +1222,15 @@ route('get /admin/problem-reports','Review driver problem reports, urgent first'
   {query:reportsQuery});
 route('post /admin/problem-reports/{id}/resolve','Resolve or dismiss a report with an audited note',ops,
   obj({id,status:z.enum(['resolved','dismissed']),note:str}),{body:resolveBody,errors:[409]});
+route('post /auth/recovery/request','Start a forgotten-password case',guest,obj({code:str,expiresAt:time}),
+  {body:accountRecovery.recoveryRequestBody,example:{phone:'+919876541221',scope:'customer'},errors:[429],
+  note:'The same answer for every number. Send NIJO RECOVER and the code on WhatsApp from the registered number.'});
+route('post /auth/recovery/reset','Set a new password with a one-time reset code',guest,ok,
+  {body:accountRecovery.recoveryResetBody,example:{resetToken:'A'.repeat(43),newPassword:'Example-Passw0rd-phrase!'},errors:[400,409,429],
+  note:'Ends the sessions of that role only. Sign in again and set a new PIN.'});
+route('get /admin/recovery/cases','Open recovery cases',support,list(obj({id,scope:str,phone:str,fullName:str.nullable(),status:str,attempts:n,createdAt:time,expiresAt:time,verifiedBy:id.nullable()})));
+route('post /admin/recovery/cases/{id}/verify','Match the WhatsApp sender and code',support,ok,
+  {body:accountRecovery.recoveryVerifyBody,example:{senderPhone:'+919876541221',code:'7K3M-9QXA-2HNP-5TBC'},errors:[409],note:needsFresh});
+route('post /admin/recovery/cases/{id}/authorize','Issue the one-time reset code',ops,obj({resetToken:str,expiresAt:time}),
+  {errors:[409],note:needsFresh+' Sellers and drivers need a different administrator from the verifier.'});
+route('post /admin/recovery/cases/{id}/reject','Reject a recovery case',support,ok,{body:accountRecovery.recoveryRejectBody,errors:[409],note:needsFresh});
