@@ -8,6 +8,7 @@ import { z } from 'zod';
 import * as auth from '../src/routes/auth.js';
 import * as customerAuth from '../src/routes/customer-auth.js';
 import * as onboarding from '../src/routes/onboarding.js';
+import * as accountRecovery from '../src/routes/account-recovery.js';
 import * as driver from '../src/routes/driver.js';
 import * as catalogue from '../src/routes/catalogue.js';
 import * as shops from '../src/routes/shops.js';
@@ -1066,13 +1067,14 @@ route('post /driver/trips/{id}/deliver','Verify the delivery code and record ear
 route('post /driver/trips/{id}/release','Release before the first pickup and restart dispatch',driverSession,ok);
 route('post /admin/dispatch/{id}/retry','Restart an escalated dispatch',ops,obj({id,ok:bool}));
 const recoveryReason=obj({reason:str.trim().min(5).max(500)}).strict();
-route('get /admin/attempts','Review unresolved customer absence or refusal reports, escalated returns first',ops,list(obj({id,order_id:id,reported_at:time,status:str,failure_kind:z.enum(['unavailable','refused']),retry_until:maybeTime,retry_paid_at:maybeTime,pending:n,escalated:n,confirmableItems:list(obj({shopOrderId:id,itemId:id,name:str,qty:n}))})));
+route('get /admin/attempts','Review unresolved customer absence or refusal reports, escalated returns first',ops,list(obj({id,order_id:id,reported_at:time,status:str,failure_kind:z.enum(['unavailable','refused']),retry_until:maybeTime,retry_paid_at:maybeTime,resolve_failures:n,resolve_error:str.nullable(),resolve_stopped_at:maybeTime,pending:n,escalated:n,confirmableItems:list(obj({shopOrderId:id,itemId:id,name:str,qty:n}))})));
 route('get /seller/returns','List pending returns for your shops',member,list(obj({attempt_id:id,shop_order_id:id,name_snapshot:str,qty:n,perishable:bool})));
 route('post /driver/stops/{id}/arrive','Start the five-minute wait after GPS verification at pickup',driverSession,ok);
 route('post /admin/attempts/{id}/close','Verify contact evidence (or GPS arrival for a refusal), close attempt and credit driver once',ops,ok,{body:evidence,example:{reason:'Verified calls and delivery notice',calls:['2026-12-18T06:10:00Z','2026-12-18T06:14:00Z'],noticeAt:'2026-12-18T06:11:00Z'},note:'Fresh verification required. Verify distinct calls and notice against contact records.'});
 route('post /admin/attempts/{id}/dispose','Approve disposal of pending perishables only',ops,ok,{body:recoveryReason,note:'Fresh verification required.'});
 route('post /admin/attempts/{id}/confirm-returns','Confirm non-perishable goods returned after the seller deadline passed',ops,ok,{body:returnConfirmation,errors:[409],note:'Fresh verification required. Select shopOrderId for multi-shop attempts. Omit itemIds for all pending escalated non-perishables at that shop. Selections must match in full.'});
 route('post /seller/attempts/{id}/return','Confirm goods returned to your shops',member,ok);
+route('post /admin/attempts/{id}/retry-resolution','Retry a return resolution that stopped after repeated failures',ops,ok,{body:recoveryReason,errors:[409],note:'Fresh verification required. Fix the cause first.'});
 route('post /admin/refunds/{id}/retry','Queue a provider-confirmed failed refund once',finance,ok,{body:recoveryReason,note:'Fresh verification required. Uses the existing refund liability.'});
 route('post /orders/{id}/reattempt','Pay one delivery fee for non-perishables only',device,z.union([
  obj({...checkout,provider:str,paymentSessionId:str,environment:z.literal('sandbox')}),obj({...checkout,paymentUrl:str})
@@ -1220,3 +1222,19 @@ route('get /admin/problem-reports','Review driver problem reports, urgent first'
   {query:reportsQuery});
 route('post /admin/problem-reports/{id}/resolve','Resolve or dismiss a report with an audited note',ops,
   obj({id,status:z.enum(['resolved','dismissed']),note:str}),{body:resolveBody,errors:[409]});
+route('post /auth/recovery/request','Start a forgotten-password case',guest,obj({code:str,expiresAt:time}),
+  {body:accountRecovery.recoveryRequestBody,example:{phone:'+919876541221',scope:'customer'},errors:[429],
+  note:'The same answer for every number. Send NIJO RECOVER and the code on WhatsApp from the registered number.'});
+route('post /auth/recovery/reset','Set a new password with a one-time reset code',guest,ok,
+  {body:accountRecovery.recoveryResetBody,example:{resetToken:'A'.repeat(43),newPassword:'Example-Passw0rd-phrase!'},errors:[400,409,429],
+  note:'Ends the sessions of that role only. Sign in again and set a new PIN.'});
+route('get /admin/recovery/cases','Open recovery cases',support,list(obj({id,scope:str,phone:str,fullName:str.nullable(),status:str,attempts:n,createdAt:time,expiresAt:time,verifiedBy:id.nullable()})));
+route('post /admin/recovery/cases/{id}/verify','Match the WhatsApp sender and code',support,ok,
+  {body:accountRecovery.recoveryVerifyBody,example:{senderPhone:'+919876541221',code:'7K3M-9QXA-2HNP-5TBC'},errors:[409],note:needsFresh});
+route('post /admin/recovery/cases/{id}/authorize','Issue the one-time reset code',ops,obj({resetToken:str,expiresAt:time}),
+  {errors:[409],note:needsFresh+' Sellers and drivers need a different administrator from the verifier.'});
+route('post /admin/recovery/cases/{id}/reject','Reject a recovery case',support,ok,{body:accountRecovery.recoveryRejectBody,errors:[409],note:needsFresh});
+route('post /admin/customer-logins','Issue a one-time code for a seller or driver to add a customer login',ops,obj({code:str,expiresAt:time}),
+  {body:customerAuth.customerLoginIssueBody,example:{phone:'+919876541221',requestedFromThisNumber:true},errors:[403,404,409],note:needsFresh});
+route('post /auth/customer/activate','Use a one-time code to set a customer password and PIN',guest,customerSession,
+  {body:customerAuth.customerActivateBody,example:{code:'7K3M-9QXA-2HNP-5TBC',password:'Example-Passw0rd-phrase!',pin:'4286',deviceId:'example-device-id'},errors:[400,401,429]});

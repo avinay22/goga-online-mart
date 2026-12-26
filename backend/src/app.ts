@@ -30,6 +30,8 @@ import { registerAuthRoutes } from './routes/auth.js';
 import { registerCustomerAuth } from './routes/customer-auth.js';
 import { registerOnboarding } from './routes/onboarding.js';
 import { OnboardingService } from './services/onboarding.js';
+import { registerAccountRecovery } from './routes/account-recovery.js';
+import { AccountRecoveryService } from './services/account-recovery.js';
 import { DisabledSmsSender } from './services/sms.js';
 import { CustomerAuthService } from './services/customer-auth.js';
 import { registerDriverRoutes } from './routes/driver.js';
@@ -236,8 +238,13 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     });
   }
   const onboarding = new OnboardingService(options.pool, settings, options.authTokenPepper, nowFn);
-  registerCustomerAuth(app, options.pool, options.authTokenPepper, nowFn,
-    new CustomerAuthService(options.pool, settings, options.authTokenPepper, nowFn), onboarding);
+  const customerAuth = new CustomerAuthService(options.pool, settings, options.authTokenPepper, nowFn);
+  registerCustomerAuth(app, options.pool, options.authTokenPepper, nowFn, customerAuth, onboarding);
+  registerAccountRecovery(app, options.pool, options.authTokenPepper, nowFn,
+    new AccountRecoveryService(options.pool, options.authTokenPepper, nowFn, async (phone) => {
+      customerAuth.clearGuessLimit(phone);
+      await onboarding.clearGuessLimit(phone);
+    }));
   registerOnboarding(app, options.pool, options.authTokenPepper, nowFn, onboarding,
     (userId) => driverAuthService.sendEmailCheck(userId));
   registerAuthRoutes(app, {

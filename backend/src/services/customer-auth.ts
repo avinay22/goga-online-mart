@@ -6,7 +6,13 @@ import { generateNumericOtp, generateOpaqueToken, hmacSha256Hex, safeEqualHex } 
 import { hashCredential, validatePin, verifyCredential, verifyDummyCredential } from './credentials.js';
 import { transaction } from './dispatch.js';
 import type { SettingsService } from './settings.js';
+import { newActivationCode, normalizeActivationCode } from './onboarding.js';
 
+const CODE_MS = 48 * 3_600_000;
+const badCode = () => new UnauthorizedError('Invalid or expired activation code');
+// A seller or driver with an active role. They already have a user row, so sign-up refuses them.
+const WORKER = `SELECT u.id,u.phone,u.full_name,u.phone_verified_at FROM users u WHERE u.is_active AND u.deleted_at IS NULL
+  AND EXISTS(SELECT 1 FROM operator_role_grants g WHERE g.user_id=u.id AND g.status='active')`;
 const MAX_FAILURES = 5;
 const LOCK_MS = 15 * 60_000;
 const CHALLENGE_MS = 24 * 60 * 60_000;
@@ -161,6 +167,56 @@ export class CustomerAuthService {
       WHERE ds.user_id=$1 AND ds.id<>$3 AND ds.revoked_at IS NULL
       ORDER BY ds.last_seen_at DESC,ds.id OFFSET 9)`,[u.id,new Date(this.clock()),session.id]);
     return {token,expiresAt:expires.toISOString(),deviceToken,user:userView(u)};
+  }
+  /** Administrator action, after the person asked from their own verified number. A new code replaces the old one. */
+  async issueCustomerLogin(actor: string, phone: string) {
+    const code = newActivationCode(), expires = new Date(this.clock() + CODE_MS), now = new Date(this.clock());
+    await transaction(this.pool, async c => {
+      await this.phoneLock(c, phone);
+      const u = (await c.query<Customer>(WORKER + ' AND u.phone=$1 FOR UPDATE OF u', [phone])).rows[0];
+      if (!u) throw new HttpError(404, 'No active seller or driver has this number.');
+      if (u.id === actor) throw new HttpError(403, 'You cannot issue a code for your own account');
+      if ((await c.query('SELECT 1 FROM customer_auth_accounts WHERE user_id=$1', [u.id])).rowCount)
+        throw new HttpError(409, 'This person already has a customer login.');
+      await c.query('UPDATE customer_login_codes SET revoked_at=$2 WHERE user_id=$1 AND consumed_at IS NULL AND revoked_at IS NULL', [u.id, now]);
+      await c.query('INSERT INTO customer_login_codes(user_id,code_hash,issued_by,created_at,expires_at) VALUES($1,$2,$3,$4,$5)',
+        [u.id, this.codeHash(code), actor, now, expires]);
+      await c.query(`INSERT INTO audit_logs(actor_id,action,entity_type,entity_id,after_data)
+        VALUES($1,'admin.customer_login.issue','user',$2,$3)`, [actor, u.id, { expiresAt: expires.toISOString() }]);
+    });
+    return { code, expiresAt: expires.toISOString() };
+  }
+  private codeHash(code: string) { return hmacSha256Hex(this.pepper, 'customer-login-code:' + normalizeActivationCode(code)); }
+  /** The code alone chooses the account. Only customer credentials are created. */
+  async activateCustomerLogin(input: {code:string; password:string; pin:string; deviceId:string}, ip: string) {
+    this.rate('customer-activate', ip, 20, 600_000);
+    const hash = this.codeHash(input.code);
+    const find = async (c: Pool | PoolClient) => (await c.query<Customer>(WORKER + ` AND u.id=(SELECT user_id FROM customer_login_codes
+      WHERE code_hash=$1 AND consumed_at IS NULL AND revoked_at IS NULL AND expires_at>$2)`, [hash, new Date(this.clock())])).rows[0];
+    const early = await find(this.pool);
+    if (!early) throw badCode();
+    // A weak password or PIN is refused without using up the code.
+    passwordPolicy(input.password, early.phone); pinPolicy(input.pin);
+    return this.withHashSlot(async () => {
+      const passwordHash = await hashCredential(input.password);
+      const { sessionDays } = await this.settings.getOtpPolicy();
+      return transaction(this.pool, async c => {
+        await this.phoneLock(c, early.phone);
+        await c.query('SELECT 1 FROM users WHERE id=$1 FOR UPDATE', [early.id]);
+        const u = await find(c);
+        if (!u) throw badCode();
+        const made = await c.query('INSERT INTO customer_auth_accounts(user_id,password_hash) VALUES($1,$2) ON CONFLICT(user_id) DO NOTHING', [u.id, passwordHash]);
+        if (!made.rowCount) throw badCode();
+        const now = new Date(this.clock());
+        await c.query('UPDATE customer_login_codes SET consumed_at=$2 WHERE code_hash=$1', [hash, now]);
+        // The administrator confirmed this number before issuing the code.
+        const verified = (await c.query<Customer>(`UPDATE users SET phone_verified_at=coalesce(phone_verified_at,$2) WHERE id=$1
+          RETURNING id,phone,full_name,phone_verified_at`, [u.id, now])).rows[0]!;
+        await c.query(`INSERT INTO audit_logs(actor_id,action,entity_type,entity_id,after_data)
+          VALUES(NULL,'customer_login.activated','user',$1,$2)`, [u.id, {}]);
+        return this.issue(c, verified, input.deviceId, input.pin, new Date(this.clock() + sessionDays * 86_400_000));
+      });
+    });
   }
   async register(input: {phone:string; confirmPhone:string; fullName:string; password:string; pin:string; deviceId:string}, ip:string) {
     if (input.phone !== input.confirmPhone) throw new HttpError(400,'Mobile numbers do not match.');
