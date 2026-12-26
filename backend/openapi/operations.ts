@@ -1234,3 +1234,7 @@ route('post /admin/recovery/cases/{id}/verify','Match the WhatsApp sender and co
 route('post /admin/recovery/cases/{id}/authorize','Issue the one-time reset code',ops,obj({resetToken:str,expiresAt:time}),
   {errors:[409],note:needsFresh+' Sellers and drivers need a different administrator from the verifier.'});
 route('post /admin/recovery/cases/{id}/reject','Reject a recovery case',support,ok,{body:accountRecovery.recoveryRejectBody,errors:[409],note:needsFresh});
+route('post /admin/customer-logins','Issue a one-time code for a seller or driver to add a customer login',ops,obj({code:str,expiresAt:time}),
+  {body:customerAuth.customerLoginIssueBody,example:{phone:'+919876541221',requestedFromThisNumber:true},errors:[403,404,409],note:needsFresh});
+route('post /auth/customer/activate','Use a one-time code to set a customer password and PIN',guest,customerSession,
+  {body:customerAuth.customerActivateBody,example:{code:'7K3M-9QXA-2HNP-5TBC',password:'Example-Passw0rd-phrase!',pin:'4286',deviceId:'example-device-id'},errors:[400,401,429]});

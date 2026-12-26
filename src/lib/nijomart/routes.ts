@@ -1029,5 +1029,15 @@ export const routes = [
     "POST",
     "/admin/recovery/cases/{id}/reject",
     "AdminBearer"
+  ],
+  [
+    "POST",
+    "/admin/customer-logins",
+    "AdminBearer"
+  ],
+  [
+    "POST",
+    "/auth/customer/activate",
+    "public"
   ]
 ] as const;
