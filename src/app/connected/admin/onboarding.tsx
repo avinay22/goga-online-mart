@@ -205,24 +205,32 @@ export function OnboardingPanel() {
                     </button>
                   )}
                   {a.status === "verified" && (
-                    <button
-                      type="button"
-                      disabled={task.busy}
-                      onClick={() =>
+                    <form
+                      className="line"
+                      onSubmit={(e) => {
+                        const emergencyReason = String(new FormData(e.currentTarget).get("emergencyReason") ?? "").trim();
+                        e.preventDefault();
                         void task.run(async () => {
                           await read(
                             api.POST("/admin/onboarding/applications/{id}/approve", {
                               params,
-                              body: { version: a.version },
+                              body: { version: a.version, ...(emergencyReason ? { emergencyReason } : {}) },
                             }),
                           );
                           setOk(`Approved ${a.fullName}. You can now issue their activation code.`);
                           list.refresh();
-                        })
-                      }
+                        });
+                      }}
                     >
-                      Approve
-                    </button>
+                      <input
+                        name="emergencyReason"
+                        minLength={5}
+                        maxLength={500}
+                        aria-label="Emergency approval reason"
+                        placeholder="Only if you verified it yourself (super admin): reason"
+                      />
+                      <button disabled={task.busy}>Approve</button>
+                    </form>
                   )}
                   {a.status === "approved" && (
                     <button
