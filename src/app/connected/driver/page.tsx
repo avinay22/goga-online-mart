@@ -118,6 +118,12 @@ function Availability() {
         Vehicle · {value.vehicleType} · {value.bagCapacity} bag units
       </p>
       <Notice text={task.error} />
+      {!value.emailVerified && (
+        <>
+          <ResendEmail />
+          <VerifyEmail done={refresh} />
+        </>
+      )}
       {value.status === "approved" && value.emailVerified && <Work online={value.online} />}
       {value.online ? (
         <>
@@ -173,6 +179,91 @@ function Availability() {
   );
 }
 
+function Activate({ done }: { done: () => void }) {
+  const task = useAction();
+  const [code, setCode] = useState("");
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    const given = url.searchParams.get("code");
+    if (!given) return;
+    setCode(given);
+    setOpen(true);
+    // Keep the one-time code out of the address bar and history.
+    url.searchParams.delete("code");
+    window.history.replaceState(null, "", url.pathname + url.search);
+  }, []);
+  return (
+    <details open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary>I have an activation code</summary>
+      <form
+        className="stack"
+        onSubmit={(e) => {
+          const data = form(e);
+          void task.run(async () => {
+            const password = String(data.get("password"));
+            if (password !== String(data.get("again"))) throw Error("The two passwords do not match.");
+            const result = await read(
+              api.POST("/auth/operator/activate", {
+                body: { code: code.trim(), password, pin: field(data, "pin"), deviceId: browserId() },
+              }),
+            );
+            if (result.role === "seller") {
+              window.location.assign("/connected/seller");
+              return;
+            }
+            done();
+          });
+        }}
+      >
+        <label>
+          Activation code from NijoMart
+          <input required value={code} onChange={(e) => setCode(e.target.value)} minLength={16} maxLength={40} autoComplete="off" />
+        </label>
+        <label>
+          New driver password
+          <input required name="password" type="password" minLength={8} maxLength={128} autoComplete="new-password" />
+        </label>
+        <label>
+          Type the password again
+          <input required name="again" type="password" minLength={8} maxLength={128} autoComplete="new-password" />
+        </label>
+        <small>At least 8 characters with a capital, a small letter, a number and a symbol. Not your phone number.</small>
+        <label>
+          4-digit PIN
+          <input required name="pin" type="password" inputMode="numeric" pattern="\d{4}" maxLength={4} autoComplete="off" />
+        </label>
+        <Notice text={task.error} />
+        <button disabled={task.busy}>{task.busy ? "Activating…" : "Activate and sign in"}</button>
+      </form>
+    </details>
+  );
+}
+
+function ResendEmail() {
+  const task = useAction();
+  const [sent, setSent] = useState(false);
+  return (
+    <>
+      <button
+        type="button"
+        className="quiet"
+        disabled={task.busy}
+        onClick={() =>
+          void task.run(async () => {
+            await read(api.POST("/driver/email/resend"));
+            setSent(true);
+          })
+        }
+      >
+        Send the verification email again
+      </button>
+      {sent && <p role="status">Requested. Check your email. At most three are sent in an hour.</p>}
+      <Notice text={task.error} />
+    </>
+  );
+}
+
 export default function DriverPreview() {
   const { user, refresh } = useDevice();
   const [registered,setRegistered]=useState(false);
@@ -218,6 +309,7 @@ export default function DriverPreview() {
         <section className="nj-driver-card stack">
           <span className="nj-driver-pill">Driver Desk</span>
           <h1>Deliver with NijoMart</h1>
+      {(user === null || (user && !user.roles.includes("driver"))) && <Activate done={refresh} />}
       {!user&&<details><summary>New driver · verify phone</summary><Login purpose="driver_register"/></details>}
       {!user&&<VerifyEmail done={refresh}/>}
       {registered&&user&&<p>Check the backend terminal for your mock email link. Verify below, then sign out and sign in with your driver password.</p>}

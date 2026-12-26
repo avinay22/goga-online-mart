@@ -107,9 +107,12 @@ export class OnboardingService {
   async list(limit: number, offset: number) {
     const rows = (await this.pool.query(
       `SELECT a.id,a.role,a.phone,a.full_name AS "fullName",a.email,a.status,a.version,a.user_id AS "userId",
-         g.version AS "grantVersion",a.details->>'loginId' AS "loginId",
+         g.version AS "grantVersion",a.details->>'loginId' AS "loginId",a.details->>'vehicleType' AS "vehicleType",
+         d.status AS "driverStatus",m.valid_until::text AS "documentsValidUntil",
          (a.status='activated' AND a.notice_sent_at IS NULL) AS "noticePending"
        FROM operator_applications a LEFT JOIN operator_role_grants g ON g.user_id=a.user_id AND g.role=a.role
+       LEFT JOIN driver_profiles d ON d.user_id=a.user_id AND a.role='driver'
+       LEFT JOIN driver_manual_checks m ON m.driver_id=d.user_id
        ORDER BY a.created_at DESC,a.id LIMIT $1 OFFSET $2`, [limit, offset])).rows;
     return { applications: rows };
   }

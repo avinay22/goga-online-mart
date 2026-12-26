@@ -34,6 +34,9 @@ export function OnboardingPanel() {
               {issued.role === "seller" && (
                 <>Seller link: <code>/connected/seller?code={issued.code}</code></>
               )}
+              {issued.role === "driver" && (
+                <>Driver link: <code>/connected/driver?code={issued.code}</code></>
+              )}
             </small>
             <div className="line">
               <button
@@ -105,8 +108,8 @@ export function OnboardingPanel() {
               <input name="fullName" required maxLength={120} placeholder="Owner or driver name" />
             </label>
             <label>
-              Email {role === "driver" ? "(recommended for verification)" : "(optional)"}
-              <input name="email" type="email" maxLength={254} placeholder="name@example.com" />
+              Email {role === "driver" ? "(required)" : "(optional)"}
+              <input name="email" type="email" required={role === "driver"} maxLength={254} placeholder="name@example.com" />
             </label>
             {role === "seller" ? (
               <>
@@ -181,7 +184,7 @@ export function OnboardingPanel() {
                   </span>
                 </div>
                 <div className="line">
-                  {a.status === "submitted" && (
+                  {a.status === "pending" && (
                     <button
                       type="button"
                       disabled={task.busy}
@@ -257,16 +260,18 @@ export function OnboardingPanel() {
                       Mark notice sent
                     </button>
                   )}
-                  {["submitted", "verified"].includes(a.status) && (
+                  {["pending", "verified", "approved"].includes(a.status) && (
                     <>
-                      <button
-                        type="button"
-                        className="danger"
-                        disabled={task.busy}
-                        onClick={() => setCloseId({ id: a.id, version: a.version, action: "reject" })}
-                      >
-                        Reject
-                      </button>
+                      {a.status !== "approved" && (
+                        <button
+                          type="button"
+                          className="danger"
+                          disabled={task.busy}
+                          onClick={() => setCloseId({ id: a.id, version: a.version, action: "reject" })}
+                        >
+                          Reject
+                        </button>
+                      )}
                       <button
                         type="button"
                         className="quiet"
@@ -278,6 +283,19 @@ export function OnboardingPanel() {
                     </>
                   )}
                 </div>
+                {a.role === "driver" && a.status === "activated" && a.userId &&
+                  (a.driverStatus === "pending" || a.driverStatus === "approved") && (
+                    <DriverApproval
+                      userId={a.userId}
+                      cycle={a.vehicleType === "cycle"}
+                      approved={a.driverStatus === "approved"}
+                      validUntil={a.documentsValidUntil}
+                      done={() => {
+                        setOk(`Saved driver approval for ${a.fullName}.`);
+                        list.refresh();
+                      }}
+                    />
+                  )}
                 {closeId?.id === a.id && (
                   <form
                     className="line"
@@ -306,6 +324,65 @@ export function OnboardingPanel() {
         )}
       </section>
     </div>
+  );
+}
+
+function DriverApproval({ userId, cycle, approved, validUntil, done }: {
+  userId: string; cycle: boolean; approved: boolean; validUntil: string | null; done: () => void;
+}) {
+  const task = useAction();
+  return (
+    <details>
+      <summary>
+        {approved ? `Driver approved${validUntil ? ` · documents valid until ${validUntil}` : ""} · update` : "Approve driver"}
+      </summary>
+      <form
+        className="stack"
+        onSubmit={(e) => {
+          const d = form(e);
+          void task.run(async () => {
+            await read(
+              api.POST("/admin/onboarding/drivers/{id}/approve", {
+                params: { path: { id: userId } },
+                body: {
+                  documentsChecked: true,
+                  vehicleNumber: field(d, "vehicleNumber").replace(/[\s-]/g, "").toUpperCase() || undefined,
+                  validUntil: field(d, "validUntil") || undefined,
+                  reason: field(d, "reason"),
+                },
+              }),
+            );
+            done();
+          });
+        }}
+      >
+        <p>The driver must have verified their email. Do not upload or type document numbers here.</p>
+        <div className="adm-grid-2">
+          {!cycle && (
+            <label>
+              Vehicle registration
+              <input name="vehicleNumber" required maxLength={20} placeholder="AS22AB1234" />
+            </label>
+          )}
+          <label>
+            {cycle ? "ID valid until (optional)" : "Earliest document expiry"}
+            <input name="validUntil" type="date" required={!cycle} />
+          </label>
+          <label>
+            What you checked (5–500 characters)
+            <input name="reason" required minLength={5} maxLength={500} placeholder="Licence and ID seen in person" />
+          </label>
+        </div>
+        <label className="line">
+          <input type="checkbox" required style={{ width: "auto" }} />
+          I saw the original documents.
+        </label>
+        <Notice text={task.error} />
+        <div>
+          <button disabled={task.busy}>{approved ? "Save documents" : "Approve driver"}</button>
+        </div>
+      </form>
+    </details>
   );
 }
 
@@ -383,7 +460,7 @@ export function ThrottleClearPanel() {
   return (
     <section className="panel stack">
       <h2>Unlock throttled login</h2>
-      <p>Clear failed login limits for a phone number or seller login ID after verifying the person&apos;s identity.</p>
+      <p>Clear failed login limits for a phone number after verifying the person&apos;s identity.</p>
       <Notice text={task.error} />
       {ok && <p className="success" role="status">{ok}</p>}
       <form
@@ -403,8 +480,8 @@ export function ThrottleClearPanel() {
       >
         <div className="adm-grid-2">
           <label>
-            Phone number or seller login ID
-            <input name="identifier" required minLength={5} maxLength={120} placeholder="e.g. 9876543210 or gogamukh.books" />
+            Phone number
+            <input name="identifier" required minLength={5} maxLength={120} placeholder="e.g. 9876543210" />
           </label>
           <label>
             Reason (5–500 chars)

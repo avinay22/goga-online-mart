@@ -136,6 +136,8 @@ describe('operator onboarding (Checkpoint 4)', () => {
     expect((await post(`/admin/onboarding/drivers/${a.userId}/approve`, body, support.token)).statusCode).toBe(403);
     const done = await approve();
     expect(done.statusCode, done.body).toBe(200);
+    expect((await get(BASE, anish)).json().applications[0])
+      .toMatchObject({ vehicleType: 'bike', driverStatus: 'approved', documentsValidUntil: '2027-01-31' });
     const online = () => app.inject({ method: 'PUT', url: '/driver/availability', headers: { authorization: 'Bearer ' + session },
       payload: { lat: 27.4, lng: 94.3, accuracyM: 10, capturedAt: new Date(now).toISOString(), mocked: false } });
     const first = await online();
