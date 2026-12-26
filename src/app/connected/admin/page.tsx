@@ -10,9 +10,10 @@ import { GuidedInput } from "@/components/forms/GuidedInput";
 import { useEffect, useState } from "react";
 import { api, read, ApiError } from "@/lib/nijomart/client";
 import { Login, useDevice, useLoad, useAction, form, field, Notice } from "../shared";
+import { DriverPayoutsPanel, OffboardingPanel, PayoutDestinationsPanel } from "./driver-money";
 import "./admin.css";
 
-type AdminTab = "overview" | "onboarding" | "recovery" | "phones" | "orders" | "dispatch" | "attempts" | "issues" | "fines" | "refunds" | "shops" | "drivers" | "finance" | "reports" | "support" | "settings" | "audit" | "security";
+type AdminTab = "overview" | "onboarding" | "recovery" | "phones" | "orders" | "dispatch" | "attempts" | "issues" | "fines" | "refunds" | "shops" | "drivers" | "finance" | "payouts" | "leaving" | "reports" | "support" | "settings" | "audit" | "security";
 
 function Credentials({ reauth = false, done }: { reauth?: boolean; done: () => void }) {
   const task = useAction();
@@ -326,6 +327,8 @@ export default function Admin() {
     { id: "refunds", label: "Refunds", show: canFinance || canOps },
     { id: "shops", label: "Shops", show: canOps },
     { id: "drivers", label: "Drivers", show: canOps },
+    { id: "payouts", label: "Driver payouts", show: canFinance },
+    { id: "leaving", label: "Leaving", show: canOps || canFinance },
     { id: "finance", label: "Finance", show: canFinance },
     { id: "reports", label: "Reports", show: canFinance },
     { id: "support", label: "Support", show: canSupport },
@@ -425,6 +428,13 @@ export default function Admin() {
                     <Settlements />
                   </div>
                 )}
+                {tab === "payouts" && canFinance && (
+                  <div className="stack">
+                    <PayoutDestinationsPanel />
+                    <DriverPayoutsPanel />
+                  </div>
+                )}
+                {tab === "leaving" && (canOps || canFinance) && <OffboardingPanel canOps={canOps} canFinance={canFinance} />}
                 {tab === "reports" && canFinance && <DailyReportPanel />}
                 {tab === "support" && canSupport && <SupportQueue />}
                 {tab === "settings" && roles.includes("super") && <SettingsPanel />}
