@@ -3,6 +3,7 @@ import Link from "next/link";
 import "./driver.css";
 import {Register,VerifyEmail,Verification} from "./verification";
 import {Dashboard} from "./dashboard";
+import {PayoutDetails,Leaving} from "./money";
 
 import { useEffect, useState } from "react";
 import { GuidedInput, mobileHint } from "@/components/forms/GuidedInput";
@@ -175,6 +176,8 @@ function Availability() {
       </button>
       <Verification done={refresh}/>
       <Dashboard/>
+      {value.status === "approved" && value.emailVerified && <PayoutDetails />}
+      <Leaving />
     </>
   );
 }
