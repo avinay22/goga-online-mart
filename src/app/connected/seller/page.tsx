@@ -10,6 +10,7 @@ import {
   ChevronRight,
   Clock3,
   ClipboardList,
+  History,
   LayoutDashboard,
   MapPin,
   Package,
@@ -17,25 +18,28 @@ import {
   Plus,
   Power,
   RefreshCw,
+  RotateCcw,
   ShoppingBag,
   Store,
   Wallet,
   XCircle,
 } from "lucide-react";
+import Link from "next/link";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { api, read, rupees, ApiError } from "@/lib/nijomart/client";
-import { useDevice, useLoad, useAction, form, field, Login } from "../shared";
+import { useDevice, useLoad, useAction, form, field } from "../shared";
 import "./seller.css";
 
-type View = "overview" | "orders" | "products" | "fines" | "finance";
+type View = "overview" | "orders" | "products" | "returns" | "fines" | "finance";
 type OrderAction = "accept" | "ready" | "reject" | "cancel";
 
-const navigation: { id: View; label: string; icon: typeof LayoutDashboard; disabled?: boolean }[] = [
+const navigation: { id: View; label: string; icon: typeof LayoutDashboard }[] = [
   { id: "overview", label: "Overview", icon: LayoutDashboard },
   { id: "orders", label: "Orders", icon: ShoppingBag },
   { id: "products", label: "Products", icon: Package },
+  { id: "returns", label: "Returns", icon: RotateCcw },
   { id: "fines", label: "Fines & notices", icon: ClipboardList },
-  { id: "finance", label: "Finance", icon: Wallet, disabled: true },
+  { id: "finance", label: "Finance", icon: Wallet },
 ];
 
 /** How often the order list is refreshed while the page is visible. */
@@ -150,47 +154,489 @@ const actionDone: Record<OrderAction, string> = {
 /* ---------- Page ---------- */
 
 export default function Seller() {
-  const { user } = useDevice();
+  const { user, refresh } = useDevice();
+  const signOutTask = useAction();
   return (
     <div className="seller-page">
-      {user ? (
-        <Desk key={user.userId} />
-      ) : user === null ? (
-        <SellerSignIn />
-      ) : (
-        <div className="seller-card seller-application">
-          <div className="seller-empty"><RefreshCw size={24} /><strong>Checking your account</strong><p>Loading your seller workspace…</p></div>
+      <header className="seller-top">
+        <div className="seller-top-inner">
+          <Link href="/" className="seller-brand" aria-label="NijoMart home">
+            <strong>NijoMart</strong>
+            <span>Gogamukh · Seller Desk</span>
+          </Link>
+          <div className="seller-top-actions">
+            <Link href="/" className="seller-top-btn">
+              Back to market
+            </Link>
+            {user && (
+              <button
+                type="button"
+                className="seller-top-btn"
+                disabled={signOutTask.busy}
+                onClick={() =>
+                  void signOutTask.run(async () => {
+                    try {
+                      await read(api.POST("/auth/logout"));
+                    } catch {
+                      // ignore already signed-out state
+                    }
+                    refresh();
+                    window.location.reload();
+                  })
+                }
+              >
+                Sign out
+              </button>
+            )}
+          </div>
         </div>
-      )}
+      </header>
+      <div className="seller-awning" aria-hidden="true" />
+      <main className="seller-main">
+        {user ? (
+          <Desk key={user.userId} />
+        ) : user === null ? (
+          <SellerSignIn />
+        ) : (
+          <div className="seller-card seller-application">
+            <div className="seller-empty"><RefreshCw size={24} /><strong>Checking your account</strong><p>Loading your seller workspace…</p></div>
+          </div>
+        )}
+      </main>
+      <footer className="seller-foot">
+        NijoMart · Gogamukh, Dhemaji, Assam
+      </footer>
     </div>
   );
 }
 
+type SellerAuthMode = "password" | "pin" | "activate";
+
+function sellerDeviceId() {
+  const key = "nm.seller.device";
+  try {
+    const existing = localStorage.getItem(key);
+    if (existing) return existing;
+    const made = Array.from(crypto.getRandomValues(new Uint8Array(16)), (x) =>
+      x.toString(16).padStart(2, "0"),
+    ).join("");
+    localStorage.setItem(key, made);
+    return made;
+  } catch {
+    return crypto.randomUUID();
+  }
+}
+
 function SellerSignIn() {
+  const { refresh } = useDevice();
+  const [mode, setMode] = useState<SellerAuthMode>("password");
+  const [loginId, setLoginId] = useState("");
+  const [code, setCode] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [info, setInfo] = useState("");
+  const task = useAction();
+
+  useEffect(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const fromUrl = params.get("code")?.trim();
+      if (fromUrl) {
+        setCode(fromUrl);
+        setMode("activate");
+      }
+      const savedId = localStorage.getItem("nm.seller.loginId");
+      if (savedId) setLoginId(savedId);
+    } catch {
+      // ignore storage/URL errors
+    }
+  }, []);
+
+  function rememberLoginId(value: string) {
+    setLoginId(value);
+    try {
+      localStorage.setItem("nm.seller.loginId", value);
+    } catch {
+      // ignore storage errors
+    }
+  }
+
+  function switchMode(next: SellerAuthMode) {
+    setInfo("");
+    setMode(next);
+  }
+
   return (
     <div className="seller-application">
       <div className="seller-heading">
-        <div><div className="seller-eyebrow">NijoMart partner portal</div><h1 className="seller-title">Seller sign in</h1><p className="seller-subtitle">Manage your shop, orders and products in one place.</p></div>
+        <div>
+          <div className="seller-eyebrow">NijoMart partner portal</div>
+          <h1 className="seller-title">
+            {mode === "activate" ? "Activate seller account" : "Seller sign in"}
+          </h1>
+          <p className="seller-subtitle">
+            {mode === "activate"
+              ? "Enter the one-time activation code issued by the NijoMart admin team."
+              : mode === "pin"
+                ? "Use your seller login ID and 4-digit PIN on this trusted device."
+                : "Sign in with your seller login ID and password."}
+          </p>
+        </div>
       </div>
-      <div className="seller-card"><Login audience="seller" /></div>
+
+      <div className="seller-card seller-section">
+        <div className="seller-actions" role="tablist" aria-label="Seller sign in method">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === "password"}
+            className={mode === "password" ? "seller-btn small" : "seller-btn secondary small"}
+            onClick={() => switchMode("password")}
+          >
+            Login ID &amp; password
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === "pin"}
+            className={mode === "pin" ? "seller-btn small" : "seller-btn secondary small"}
+            onClick={() => switchMode("pin")}
+          >
+            Quick PIN
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === "activate"}
+            className={mode === "activate" ? "seller-btn small" : "seller-btn secondary small"}
+            onClick={() => switchMode("activate")}
+          >
+            Activate account
+          </button>
+        </div>
+
+        {info && <div className="seller-success" role="status">{info}</div>}
+
+        {mode === "password" && (
+          <form
+            className="seller-form"
+            onSubmit={(e) => {
+              const data = form(e);
+              void task.run(async () => {
+                setInfo("");
+                const id = field(data, "loginId").toLowerCase();
+                if (!/^[a-z]([a-z0-9]|[._-][a-z0-9])*$/.test(id) || id.length < 5 || id.length > 24) {
+                  throw Error("Enter a valid seller login ID (5–24 lowercase letters, digits, ., _, or -).");
+                }
+                const password = String(data.get("password") ?? "");
+                if (!password) throw Error("Enter your password.");
+                const pin = field(data, "pin");
+                if (pin && !/^\d{4}$/.test(pin)) {
+                  throw Error("Quick PIN must be exactly 4 digits.");
+                }
+                rememberLoginId(id);
+                await read(
+                  api.POST("/auth/seller/login", {
+                    body: {
+                      loginId: id,
+                      password,
+                      deviceId: sellerDeviceId(),
+                      ...(pin ? { pin } : {}),
+                    },
+                  }),
+                );
+                refresh();
+              });
+            }}
+          >
+            <label>
+              Seller login ID
+              <input
+                name="loginId"
+                required
+                minLength={5}
+                maxLength={24}
+                autoComplete="username"
+                placeholder="e.g. gogamukh.books"
+                value={loginId}
+                onChange={(e) => setLoginId(e.target.value)}
+              />
+            </label>
+            <label>
+              Password
+              <input
+                name="password"
+                type={showPassword ? "text" : "password"}
+                required
+                maxLength={128}
+                autoComplete="current-password"
+              />
+            </label>
+            <label>
+              Set or update 4-digit quick PIN (optional)
+              <input
+                name="pin"
+                type={showPassword ? "text" : "password"}
+                inputMode="numeric"
+                maxLength={4}
+                autoComplete="off"
+                placeholder="4 digits for quick unlock on this device"
+              />
+            </label>
+            <div>
+              <button
+                type="button"
+                className="seller-link"
+                onClick={() => setShowPassword((v) => !v)}
+              >
+                {showPassword ? "Hide password & PIN" : "Show password & PIN"}
+              </button>
+            </div>
+            {task.error && <div className="seller-notice" role="alert">{task.error}</div>}
+            <button className="seller-btn" disabled={task.busy}>
+              {task.busy ? "Signing in…" : "Sign in to seller desk"}
+            </button>
+          </form>
+        )}
+
+        {mode === "pin" && (
+          <form
+            className="seller-form"
+            onSubmit={(e) => {
+              const data = form(e);
+              void task.run(async () => {
+                setInfo("");
+                const id = field(data, "loginId").toLowerCase();
+                if (!/^[a-z]([a-z0-9]|[._-][a-z0-9])*$/.test(id) || id.length < 5 || id.length > 24) {
+                  throw Error("Enter a valid seller login ID (5–24 characters).");
+                }
+                const pin = field(data, "pin");
+                if (!/^\d{4}$/.test(pin)) throw Error("Enter your 4-digit PIN.");
+                rememberLoginId(id);
+                try {
+                  await read(
+                    api.POST("/auth/seller/login/pin", {
+                      body: { loginId: id, pin },
+                    }),
+                  );
+                } catch (err) {
+                  if (err instanceof ApiError && err.status === 401 && err.message.toLowerCase().includes("password")) {
+                    setMode("password");
+                    setInfo("This device needs a password sign-in first to trust it for PIN login.");
+                    return;
+                  }
+                  throw err;
+                }
+                refresh();
+              });
+            }}
+          >
+            <label>
+              Seller login ID
+              <input
+                name="loginId"
+                required
+                minLength={5}
+                maxLength={24}
+                autoComplete="username"
+                placeholder="e.g. gogamukh.books"
+                value={loginId}
+                onChange={(e) => setLoginId(e.target.value)}
+              />
+            </label>
+            <label>
+              4-digit PIN
+              <input
+                name="pin"
+                type={showPassword ? "text" : "password"}
+                inputMode="numeric"
+                required
+                maxLength={4}
+                autoComplete="off"
+                placeholder="••••"
+              />
+            </label>
+            <div>
+              <button
+                type="button"
+                className="seller-link"
+                onClick={() => setShowPassword((v) => !v)}
+              >
+                {showPassword ? "Hide PIN" : "Show PIN"}
+              </button>
+            </div>
+            {task.error && <div className="seller-notice" role="alert">{task.error}</div>}
+            <button className="seller-btn" disabled={task.busy}>
+              {task.busy ? "Verifying PIN…" : "Sign in with PIN"}
+            </button>
+          </form>
+        )}
+
+        {mode === "activate" && (
+          <form
+            className="seller-form"
+            onSubmit={(e) => {
+              const data = form(e);
+              void task.run(async () => {
+                setInfo("");
+                const rawCode = field(data, "code");
+                if (rawCode.length < 16 || rawCode.length > 40) {
+                  throw Error("Enter the activation code given by the NijoMart admin team (16–40 characters).");
+                }
+                const password = String(data.get("password") ?? "");
+                if (password.length < 8 || password.length > 128) {
+                  throw Error("Use 8–128 characters for your password.");
+                }
+                if (
+                  !/\p{Lu}/u.test(password) ||
+                  !/\p{Ll}/u.test(password) ||
+                  !/\p{N}/u.test(password) ||
+                  !/[^\p{L}\p{N}\s\p{C}]/u.test(password)
+                ) {
+                  throw Error("Password needs an uppercase letter, a lowercase letter, a number and a special character.");
+                }
+                if (/^(.)\1+$/.test(password)) {
+                  throw Error("Do not repeat the same character for your password.");
+                }
+                const pin = field(data, "pin");
+                if (!/^\d{4}$/.test(pin)) {
+                  throw Error("Choose a 4-digit quick PIN.");
+                }
+                await read(
+                  api.POST("/auth/operator/activate", {
+                    body: {
+                      code: rawCode,
+                      password,
+                      pin,
+                      deviceId: sellerDeviceId(),
+                    },
+                  }),
+                );
+                refresh();
+              });
+            }}
+          >
+            <label>
+              Admin-issued activation code
+              <input
+                name="code"
+                required
+                minLength={16}
+                maxLength={40}
+                autoComplete="off"
+                placeholder="Paste your one-time activation code"
+                value={code}
+                onChange={(e) => setCode(e.target.value)}
+              />
+            </label>
+            <label>
+              Create password
+              <input
+                name="password"
+                type={showPassword ? "text" : "password"}
+                required
+                minLength={8}
+                maxLength={128}
+                autoComplete="new-password"
+              />
+              <small className="seller-hint">
+                8–128 characters with uppercase, lowercase, number and special character.
+              </small>
+            </label>
+            <label>
+              Choose a 4-digit quick PIN
+              <input
+                name="pin"
+                type={showPassword ? "text" : "password"}
+                inputMode="numeric"
+                required
+                maxLength={4}
+                autoComplete="off"
+                placeholder="Avoid simple PINs like 1234"
+              />
+            </label>
+            <div>
+              <button
+                type="button"
+                className="seller-link"
+                onClick={() => setShowPassword((v) => !v)}
+              >
+                {showPassword ? "Hide password & PIN" : "Show password & PIN"}
+              </button>
+            </div>
+            {task.error && <div className="seller-notice" role="alert">{task.error}</div>}
+            <button className="seller-btn" disabled={task.busy}>
+              {task.busy ? "Activating…" : "Activate & sign in"}
+            </button>
+          </form>
+        )}
+      </div>
+
       <div className="seller-card seller-gap">
-        <div className="seller-shop-id"><span className="seller-shop-mark"><Store size={20}/></span><div><strong>Partner workspace</strong><p className="seller-subtitle">Use the phone number registered with your NijoMart shop.</p></div></div>
+        <div className="seller-shop-id">
+          <span className="seller-shop-mark"><Store size={20}/></span>
+          <div>
+            <strong>Partner workspace</strong>
+            <p className="seller-subtitle">
+              Accounts are created and approved by the NijoMart admin team. Use your activation code the first time, then sign in with your login ID.
+            </p>
+          </div>
+        </div>
       </div>
     </div>
   );
 }
 
 function Desk() {
+  const { refresh } = useDevice();
+  const signOutTask = useAction();
   const shop = useLoad("seller-shop", async () => {
     try {
       return await read(api.GET("/seller/shop"));
     } catch (error) {
       if (error instanceof ApiError && error.status === 404) return null;
+      if (error instanceof ApiError && error.status === 403) return "forbidden" as const;
       throw error;
     }
   });
   const task = useAction();
-  const current = shop.value as Shop | null | undefined;
+  const current = shop.value === "forbidden" ? undefined : (shop.value as Shop | null | undefined);
+
+  if (shop.value === "forbidden") {
+    return (
+      <div className="seller-application seller-card">
+        <div className="seller-empty">
+          <Store size={28} />
+          <strong>Seller sign in required</strong>
+          <p>
+            You are currently signed in with a customer or driver account. Sign out to open the Seller Desk with your seller login ID, Quick PIN, or activation code.
+          </p>
+          <div className="seller-actions seller-gap" style={{ justifyContent: "center" }}>
+            <button
+              type="button"
+              className="seller-btn"
+              disabled={signOutTask.busy}
+              onClick={() =>
+                void signOutTask.run(async () => {
+                  try {
+                    await read(api.POST("/auth/logout"));
+                  } catch {
+                    // ignore already signed-out state
+                  }
+                  refresh();
+                  window.location.reload();
+                })
+              }
+            >
+              Sign out &amp; sign in as seller
+            </button>
+            <Link href="/" className="seller-btn secondary">
+              Back to market
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div>
@@ -276,6 +722,7 @@ function SellerWorkspace({ shop, refreshShop }: { shop: Shop; refreshShop: () =>
   const orders = useLoad("seller-orders", () => read(api.GET("/seller/orders")));
   const products = useLoad("seller-products", () => read(api.GET("/seller/products", { params: { query: { offset: 0, limit: 100 } } })));
   const fines = useLoad("seller-fines", () => read(api.GET("/seller/fines")));
+  const returns = useLoad("seller-returns", () => read(api.GET("/seller/returns")));
   const task = useAction();
 
   // Keep the order list current so new orders show up without a manual refresh.
@@ -298,7 +745,8 @@ function SellerWorkspace({ shop, refreshShop }: { shop: Shop; refreshShop: () =>
   const ready = orderRows.filter((item) => item.status === "ready_for_pickup").length;
   const restock = productRows.filter((item) => item.stock.isLow);
   const pendingFines = fineRows.filter((item) => item.status === "pending").length;
-  const refreshAll = () => { orders.refresh(); products.refresh(); fines.refresh(); };
+  const pendingReturns = (returns.value ?? []).length;
+  const refreshAll = () => { orders.refresh(); products.refresh(); fines.refresh(); returns.refresh(); };
 
   function runOrder(order: Order, action: OrderAction, reason?: string, onDone?: () => void) {
     setNotice("");
@@ -325,13 +773,13 @@ function SellerWorkspace({ shop, refreshShop }: { shop: Shop; refreshShop: () =>
         <nav className="seller-nav">
           {navigation.map((item) => {
             const Icon = item.icon;
-            const badge = item.id === "orders" ? needsAction : item.id === "fines" ? pendingFines : 0;
+            const badge = item.id === "orders" ? needsAction : item.id === "fines" ? pendingFines : item.id === "returns" ? pendingReturns : 0;
             return (
-              <button key={item.id} type="button" disabled={item.disabled}
+              <button key={item.id} type="button"
                 aria-current={view === item.id ? "page" : undefined}
                 onClick={() => { setView(item.id); setNotice(""); }}>
                 <Icon size={17}/>{item.label}
-                {item.disabled ? <span className="soon">Soon</span> : badge > 0 && <span className="seller-badge" aria-label={`${badge} need attention`}>{badge}</span>}
+                {badge > 0 && <span className="seller-badge" aria-label={`${badge} need attention`}>{badge}</span>}
               </button>
             );
           })}
@@ -382,12 +830,9 @@ function SellerWorkspace({ shop, refreshShop }: { shop: Shop; refreshShop: () =>
             refresh={orders.refresh} onAction={runOrder}/>
         )}
         {view === "products" && <ProductsPanel onCatalogueChanged={products.refresh}/>}
+        {view === "returns" && <ReturnsPanel rows={returns.value ?? []} loading={!returns.value} error={returns.error} refresh={returns.refresh} />}
         {view === "fines" && <FinesPanel fines={fineRows} loading={!fines.value} error={fines.error} refresh={fines.refresh}/>}
-        {view === "finance" && (
-          <div className="seller-card seller-finance-placeholder">
-            <div><Wallet size={28}/><strong>Seller finance is being prepared</strong><p>Statements and payout history will appear here when the seller finance API is available.</p></div>
-          </div>
-        )}
+        {view === "finance" && <FinancePanel />}
       </div>
     </div>
   );
@@ -559,6 +1004,11 @@ function ProductsPanel({ onCatalogueChanged }: { onCatalogueChanged: () => void 
   const [offset, setOffset] = useState(0);
   const [showAdd, setShowAdd] = useState(false);
   const [notice, setNotice] = useState("");
+  const [previewCategory, setPreviewCategory] = useState("");
+  const [previewPrice, setPreviewPrice] = useState("");
+  const [previewMrp, setPreviewMrp] = useState("");
+  const [previewResult, setPreviewResult] = useState<{ commissionBp: number; commissionPaise: number; sellerReceivesPaise: number } | null>(null);
+  const previewTask = useAction();
   const task = useAction();
   const pageSize = 12;
   const data = useLoad("seller-products-" + offset, () => read(api.GET("/seller/products", { params: { query: { offset, limit: pageSize } } })));
@@ -604,20 +1054,51 @@ function ProductsPanel({ onCatalogueChanged }: { onCatalogueChanged: () => void 
                 description: field(d,"description") || undefined,
               }}));
               target.reset();
+              setPreviewPrice("");
+              setPreviewMrp("");
+              setPreviewResult(null);
               setShowAdd(false);
             });
           }}>
             <div className="seller-form-grid">
               <label>Product name<input name="name" required minLength={2} maxLength={120} placeholder="e.g. Assam tea 250 g"/></label>
-              <label>Category<select name="category" required defaultValue=""><option value="" disabled>{cat.value ? "Select category" : "Loading categories…"}</option>{cat.value?.categories.map((item) => <option key={item.categoryId} value={item.categoryId}>{item.name}</option>)}</select></label>
-              <label>Selling price (₹)<input name="price" type="number" min=".01" max={MAX_PRICE_RUPEES} step=".01" required placeholder="0.00"/></label>
-              <label>MRP (₹)<input name="mrp" type="number" min=".01" max={MAX_PRICE_RUPEES} step=".01" placeholder="Optional"/></label>
+              <label>Category<select name="category" required value={previewCategory} onChange={(e) => { setPreviewCategory(e.target.value); setPreviewResult(null); }}><option value="" disabled>{cat.value ? "Select category" : "Loading categories…"}</option>{cat.value?.categories.map((item) => <option key={item.categoryId} value={item.categoryId}>{item.name}</option>)}</select></label>
+              <label>Selling price (₹)<input name="price" type="number" min=".01" max={MAX_PRICE_RUPEES} step=".01" required placeholder="0.00" value={previewPrice} onChange={(e) => { setPreviewPrice(e.target.value); setPreviewResult(null); }}/></label>
+              <label>MRP (₹)<input name="mrp" type="number" min=".01" max={MAX_PRICE_RUPEES} step=".01" placeholder="Optional" value={previewMrp} onChange={(e) => { setPreviewMrp(e.target.value); setPreviewResult(null); }}/></label>
               <label>Unit / pack size<input name="unit" maxLength={30} placeholder="e.g. 250 g, 1 piece"/></label>
               <label>Initial stock<input name="stock" type="number" min="0" max={MAX_STOCK} step="1" required defaultValue="0"/></label>
               <label>SKU (optional)<input name="sku" maxLength={40} placeholder="Your product code"/></label>
               <label>Short description<input name="description" maxLength={1000} placeholder="Product details"/></label>
             </div>
-            <div><button className="seller-btn" disabled={task.busy}><Plus size={14}/> Save product</button></div>
+            {previewTask.error && <div className="seller-notice" role="alert">{previewTask.error}</div>}
+            {previewResult && (
+              <div className="seller-preview-box" role="status">
+                <span>Commission ({(previewResult.commissionBp / 100).toFixed(2)}%): <strong>{rupees(previewResult.commissionPaise)}</strong></span>
+                <span>You receive: <strong>{rupees(previewResult.sellerReceivesPaise)}</strong></span>
+              </div>
+            )}
+            <div className="seller-actions">
+              <button className="seller-btn" disabled={task.busy}><Plus size={14}/> Save product</button>
+              <button
+                type="button"
+                className="seller-btn secondary"
+                disabled={previewTask.busy || !previewCategory || !previewPrice || Number(previewPrice) <= 0}
+                onClick={() =>
+                  void previewTask.run(async () => {
+                    const pricePaise = Math.round(Number(previewPrice) * 100);
+                    const mrpPaise = previewMrp ? Math.round(Number(previewMrp) * 100) : undefined;
+                    const res = await read(
+                      api.POST("/seller/products/preview-price", {
+                        body: { categoryId: previewCategory, pricePaise, mrpPaise },
+                      }),
+                    );
+                    setPreviewResult(res);
+                  })
+                }
+              >
+                {previewTask.busy ? "Calculating…" : "Preview payout"}
+              </button>
+            </div>
           </form>
         </div>
       )}
@@ -647,53 +1128,323 @@ function ProductRow({ product, busy, save }: {
 }) {
   const params = { path: { id: product.productId } };
   const visible = product.isActive && product.isAvailable;
+  const [showHistory, setShowHistory] = useState(false);
   return (
-    <tr>
-      <td><div className="seller-product-name">
-        {product.imageUrl
-          // Seller images come from arbitrary hosts, so next/image would need a remote allow-list.
-          // eslint-disable-next-line @next/next/no-img-element
-          ? <img className="seller-product-image" src={product.imageUrl} alt="" />
-          : <span className="seller-product-image"><Package size={16}/></span>}
-        <span><strong>{product.name}</strong><small>{product.categoryName}{product.unitLabel ? " · "+product.unitLabel : ""}{product.sku ? " · SKU "+product.sku : ""}</small></span>
-      </div></td>
-      <td>
-        <form className="seller-inline-form" onSubmit={(event) => {
-          const d = form(event);
-          save(`Price updated for ${product.name}.`, () => read(api.PATCH("/seller/products/{id}", { params, body: { pricePaise: Math.round(Number(d.get("price")) * 100) } })));
-        }}>
-          <input name="price" aria-label={"Price for "+product.name} type="number" required min=".01" max={MAX_PRICE_RUPEES} step=".01" defaultValue={(product.pricePaise/100).toFixed(2)}/>
-          <button className="seller-btn small" disabled={busy}>Save</button>
-        </form>
-        <small className="seller-hint">You receive {rupees(product.sellerReceivesPaise)}</small>
+    <>
+      <tr>
+        <td><div className="seller-product-name">
+          {product.imageUrl
+            // Seller images come from arbitrary hosts, so next/image would need a remote allow-list.
+            // eslint-disable-next-line @next/next/no-img-element
+            ? <img className="seller-product-image" src={product.imageUrl} alt="" />
+            : <span className="seller-product-image"><Package size={16}/></span>}
+          <span><strong>{product.name}</strong><small>{product.categoryName}{product.unitLabel ? " · "+product.unitLabel : ""}{product.sku ? " · SKU "+product.sku : ""}</small></span>
+        </div></td>
+        <td>
+          <form className="seller-inline-form" onSubmit={(event) => {
+            const d = form(event);
+            save(`Price updated for ${product.name}.`, () => read(api.PATCH("/seller/products/{id}", { params, body: { pricePaise: Math.round(Number(d.get("price")) * 100) } })));
+          }}>
+            <input name="price" aria-label={"Price for "+product.name} type="number" required min=".01" max={MAX_PRICE_RUPEES} step=".01" defaultValue={(product.pricePaise/100).toFixed(2)}/>
+            <button className="seller-btn small" disabled={busy}>Save</button>
+          </form>
+          <small className="seller-hint">You receive {rupees(product.sellerReceivesPaise)}</small>
+        </td>
+        <td>
+          <form className="seller-inline-form" onSubmit={(event) => {
+            const d = form(event);
+            save(`Stock updated for ${product.name}.`, () => read(api.PUT("/seller/products/{id}/stock", { params, body: { onHand: Number(d.get("stock")) } })));
+          }}>
+            <input name="stock" aria-label={"Stock on hand for "+product.name} type="number" required min={product.stock.reserved} max={MAX_STOCK} step="1" defaultValue={product.stock.onHand}/>
+            <button className="seller-btn small" disabled={busy}>Save</button>
+          </form>
+          <small className={"seller-hint" + (product.stock.isLow ? " low" : "")}>
+            {product.stock.available} available · {product.stock.reserved} reserved{product.stock.isLow ? " · low" : ""}
+          </small>
+        </td>
+        <td><span className={"seller-pill "+(visible ? "ready" : "waiting")}>{visible ? "Visible" : product.isActive ? "Hidden" : "Inactive"}</span></td>
+        <td>
+          <div className="seller-actions">
+            {product.isActive ? (
+              <button className="seller-btn secondary small" disabled={busy}
+                onClick={() => save(product.isAvailable ? `${product.name} is now hidden from customers.` : `${product.name} is now visible to customers.`,
+                  () => read(api.PATCH("/seller/products/{id}", { params, body: { isAvailable: !product.isAvailable } })))}>
+                {product.isAvailable ? "Hide" : "Show"}
+              </button>
+            ) : (
+              <button className="seller-btn secondary small" disabled={busy}
+                onClick={() => save(`${product.name} has been reactivated.`,
+                  () => read(api.PATCH("/seller/products/{id}", { params, body: { isActive: true } })))}>
+                Reactivate
+              </button>
+            )}
+            <button
+              type="button"
+              className="seller-btn secondary small"
+              onClick={() => setShowHistory((v) => !v)}
+            >
+              <History size={13} /> {showHistory ? "Close" : "History"}
+            </button>
+          </div>
+        </td>
+      </tr>
+      {showHistory && <StockHistoryRow productId={product.productId} />}
+    </>
+  );
+}
+
+function StockHistoryRow({ productId }: { productId: string }) {
+  const history = useLoad("stock-history-" + productId, () =>
+    read(api.GET("/seller/products/{id}/stock-history", { params: { path: { id: productId }, query: { limit: 10 } } })),
+  );
+  const rows = history.value?.movements ?? [];
+  return (
+    <tr className="seller-history-row">
+      <td colSpan={5}>
+        {history.error ? (
+          <div className="seller-notice" role="alert">{history.error}</div>
+        ) : !history.value ? (
+          <small className="seller-subtitle">Loading stock history…</small>
+        ) : rows.length === 0 ? (
+          <small className="seller-subtitle">No stock changes recorded yet.</small>
+        ) : (
+          <div className="seller-history-list">
+            {rows.map((m) => (
+              <div className="seller-history-item" key={m.movementId}>
+                <span>
+                  <strong>{m.availableDelta > 0 ? `+${m.availableDelta}` : m.availableDelta}</strong>{" "}
+                  · {m.type.replaceAll("_", " ")} (available {m.availableAfter}, reserved {m.reservedAfter})
+                  {m.note ? ` · ${m.note}` : ""}
+                </span>
+                <span className="seller-subtitle">{formatDate(m.createdAt)}</span>
+              </div>
+            ))}
+          </div>
+        )}
       </td>
-      <td>
-        <form className="seller-inline-form" onSubmit={(event) => {
-          const d = form(event);
-          save(`Stock updated for ${product.name}.`, () => read(api.PUT("/seller/products/{id}/stock", { params, body: { onHand: Number(d.get("stock")) } })));
-        }}>
-          <input name="stock" aria-label={"Stock on hand for "+product.name} type="number" required min={product.stock.reserved} max={MAX_STOCK} step="1" defaultValue={product.stock.onHand}/>
-          <button className="seller-btn small" disabled={busy}>Save</button>
-        </form>
-        <small className={"seller-hint" + (product.stock.isLow ? " low" : "")}>
-          {product.stock.available} available · {product.stock.reserved} reserved{product.stock.isLow ? " · low" : ""}
-        </small>
-      </td>
-      <td><span className={"seller-pill "+(visible ? "ready" : "waiting")}>{visible ? "Visible" : product.isActive ? "Hidden" : "Inactive"}</span></td>
-      <td>{product.isActive ? (
-        <button className="seller-btn secondary small" disabled={busy}
-          onClick={() => save(product.isAvailable ? `${product.name} is now hidden from customers.` : `${product.name} is now visible to customers.`,
-            () => read(api.PATCH("/seller/products/{id}", { params, body: { isAvailable: !product.isAvailable } })))}>
-          {product.isAvailable ? "Hide" : "Show"}
-        </button>
-      ) : (
-        <button className="seller-btn secondary small" disabled={busy}
-          onClick={() => save(`${product.name} has been reactivated.`,
-            () => read(api.PATCH("/seller/products/{id}", { params, body: { isActive: true } })))}>
-          Reactivate
-        </button>
-      )}</td>
     </tr>
+  );
+}
+
+type ReturnRow = {
+  attempt_id: string;
+  shop_order_id: string;
+  name_snapshot: string;
+  qty: number;
+  perishable: boolean;
+};
+
+function ReturnsPanel({
+  rows, loading, error, refresh,
+}: {
+  rows: ReturnRow[]; loading: boolean; error?: string; refresh: () => void;
+}) {
+  const task = useAction();
+  const [notice, setNotice] = useState("");
+  const grouped = useMemo(() => {
+    const map = new Map<string, { attemptId: string; shopOrderId: string; items: ReturnRow[] }>();
+    for (const row of rows) {
+      const entry = map.get(row.attempt_id) ?? { attemptId: row.attempt_id, shopOrderId: row.shop_order_id, items: [] };
+      entry.items.push(row);
+      map.set(row.attempt_id, entry);
+    }
+    return [...map.values()];
+  }, [rows]);
+
+  return (
+    <section className="seller-section">
+      <div className="seller-toolbar">
+        <div>
+          <div className="seller-eyebrow">Failed deliveries</div>
+          <h2 className="seller-card-title seller-section-title">Pending returns</h2>
+          <p className="seller-subtitle">Confirm when returned items from undelivered orders arrive back at your shop.</p>
+        </div>
+        <button className="seller-btn secondary small" onClick={refresh}><RefreshCw size={13}/> Refresh</button>
+      </div>
+      {(error || task.error) && <div className="seller-notice" role="alert">{task.error || error}</div>}
+      {notice && <div className="seller-success" role="status">{notice}</div>}
+      {loading ? (
+        <div className="seller-card seller-empty"><RefreshCw size={22}/><strong>Loading returns</strong></div>
+      ) : grouped.length === 0 ? (
+        <div className="seller-card seller-empty">
+          <RotateCcw size={26}/>
+          <strong>No pending returns</strong>
+          <p>When a delivery cannot be completed and items are heading back to your shop, they will appear here.</p>
+        </div>
+      ) : (
+        grouped.map((g) => (
+          <article className="seller-card" key={g.attemptId}>
+            <div className="seller-card-head">
+              <div>
+                <h3 className="seller-card-title">Return #{g.attemptId.slice(0, 8)}</h3>
+                <p className="seller-card-desc">Shop order {g.shopOrderId.slice(0, 8)} · {g.items.length} line item(s)</p>
+              </div>
+              <span className="seller-pill waiting">Awaiting receipt</span>
+            </div>
+            <div className="seller-table-wrap">
+              <table className="seller-table">
+                <thead><tr><th>Item</th><th>Qty</th><th>Type</th></tr></thead>
+                <tbody>
+                  {g.items.map((item, idx) => (
+                    <tr key={`${g.attemptId}-${idx}`}>
+                      <td>{item.name_snapshot}</td>
+                      <td>{item.qty}</td>
+                      <td><span className={"seller-pill " + (item.perishable ? "danger" : "progress")}>{item.perishable ? "Perishable" : "Standard"}</span></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="seller-actions seller-gap">
+              <button
+                className="seller-btn small"
+                disabled={task.busy}
+                onClick={() => {
+                  setNotice("");
+                  void task.run(async () => {
+                    await read(api.POST("/seller/attempts/{id}/return", { params: { path: { id: g.attemptId } } }));
+                    setNotice(`Return #${g.attemptId.slice(0, 8)} marked as received.`);
+                    refresh();
+                  });
+                }}
+              >
+                <CheckCircle2 size={14}/> Confirm items received
+              </button>
+            </div>
+          </article>
+        ))
+      )}
+    </section>
+  );
+}
+
+function FinancePanel() {
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const next = useLoad("seller-bill-next", () => read(api.GET("/seller/bills/next")));
+  const list = useLoad("seller-bills", () => read(api.GET("/seller/bills", { params: { query: { limit: 25, offset: 0 } } })));
+  const detail = useLoad(selectedId ? "seller-bill-" + selectedId : "", () =>
+    read(api.GET("/seller/bills/{id}", { params: { path: { id: selectedId! } } })),
+  );
+  const bills = list.value?.bills ?? [];
+  const refreshAll = () => { next.refresh(); list.refresh(); if (selectedId) detail.refresh(); };
+
+  return (
+    <section className="seller-section">
+      <div className="seller-toolbar">
+        <div>
+          <div className="seller-eyebrow">Payouts &amp; statements</div>
+          <h2 className="seller-card-title seller-section-title">Seller finance</h2>
+          <p className="seller-subtitle">Track your upcoming settlement and review past payout bills.</p>
+        </div>
+        <button className="seller-btn secondary small" onClick={refreshAll}><RefreshCw size={13}/> Refresh</button>
+      </div>
+
+      {(next.error || list.error) && <div className="seller-notice" role="alert">{next.error || list.error}</div>}
+
+      {next.value && (
+        <div className="seller-card">
+          <div className="seller-card-head">
+            <div>
+              <h3 className="seller-card-title">Next payout preview</h3>
+              <p className="seller-card-desc">
+                Cutoff {formatDate(next.value.cutoff)} · Due {formatDate(next.value.due)}
+              </p>
+            </div>
+            <span className={"seller-pill " + (next.value.destinationVerified ? "ready" : "waiting")}>
+              {next.value.destinationVerified ? "Bank verified" : "Bank unverified"}
+            </span>
+          </div>
+          <div className="seller-grid">
+            <StatCard icon={<Wallet size={17}/>} value={rupees(Number(next.value.billable.amount))} label="Billable" note={`${next.value.billable.count} delivered order(s)`} />
+            <StatCard icon={<Clock3 size={17}/>} value={rupees(Number(next.value.waiting.amount))} label="Waiting" note={`${next.value.waiting.count} order(s) settling`} tone="blue" />
+            <StatCard icon={<AlertTriangle size={17}/>} value={rupees(Number(next.value.held.amount))} label="On hold" note={`${next.value.held.count} item(s) held`} tone="amber" />
+            <StatCard icon={<CalendarDays size={17}/>} value={formatDate(next.value.deliveredBy)} label="Delivered by" note="Included in this cycle" />
+          </div>
+        </div>
+      )}
+
+      <div className="seller-card">
+        <div className="seller-card-head">
+          <div>
+            <h3 className="seller-card-title">Payout bills</h3>
+            <p className="seller-card-desc">Click any bill to inspect order lines and refund adjustments.</p>
+          </div>
+        </div>
+        {!list.value ? (
+          <div className="seller-empty"><RefreshCw size={22}/><strong>Loading bills</strong></div>
+        ) : bills.length === 0 ? (
+          <div className="seller-empty">
+            <Wallet size={26}/>
+            <strong>No payout bills yet</strong>
+            <p>Completed settlement bills will appear here after your first payout cycle.</p>
+          </div>
+        ) : (
+          <div className="seller-table-wrap">
+            <table className="seller-table">
+              <thead><tr><th>Cutoff</th><th>Gross</th><th>Deductions</th><th>Net payout</th><th>Status</th><th>Action</th></tr></thead>
+              <tbody>
+                {bills.map((b) => (
+                  <tr key={b.id}>
+                    <td>{formatDate(b.cutoff)}</td>
+                    <td>{rupees(Number(b.gross))}</td>
+                    <td>{rupees(Number(b.deductions))}</td>
+                    <td><strong>{rupees(Number(b.net))}</strong></td>
+                    <td>
+                      <span className={"seller-pill " + (b.state === "paid" ? "ready" : b.overdue ? "danger" : b.state === "cancelled" ? "progress" : "waiting")}>
+                        {b.overdue && b.state === "due" ? "overdue" : b.state}
+                      </span>
+                    </td>
+                    <td>
+                      <button
+                        type="button"
+                        className="seller-btn secondary small"
+                        onClick={() => setSelectedId((cur) => (cur === b.id ? null : b.id))}
+                      >
+                        {selectedId === b.id ? "Hide" : "View"}
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {selectedId && (
+        <div className="seller-card">
+          <div className="seller-card-head">
+            <div>
+              <h3 className="seller-card-title">Bill details</h3>
+              <p className="seller-card-desc">Bill ID {selectedId.slice(0, 8)}{detail.value?.reference ? ` · Ref ${detail.value.reference}` : ""}</p>
+            </div>
+            <button type="button" className="seller-link" onClick={() => setSelectedId(null)}>Close <XCircle size={14}/></button>
+          </div>
+          {detail.error ? (
+            <div className="seller-notice" role="alert">{detail.error}</div>
+          ) : !detail.value ? (
+            <div className="seller-empty"><RefreshCw size={22}/><strong>Loading bill lines</strong></div>
+          ) : (
+            <div className="seller-table-wrap">
+              <table className="seller-table">
+                <thead><tr><th>Type</th><th>Shop</th><th>Order</th><th>Amount</th><th>Note</th></tr></thead>
+                <tbody>
+                  {detail.value.lines.map((line, i) => (
+                    <tr key={`${selectedId}-${i}`}>
+                      <td><span className={"seller-pill " + (line.type === "refund" ? "danger" : "ready")}>{line.type}</span></td>
+                      <td>{line.shopName ?? "—"}</td>
+                      <td>{line.orderId ? line.orderId.slice(0, 8) : "—"}</td>
+                      <td><strong>{rupees(Number(line.amount))}</strong></td>
+                      <td>{line.reason ?? (line.deliveredAt ? `Delivered ${formatDate(line.deliveredAt)}` : "—")}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+    </section>
   );
 }
 

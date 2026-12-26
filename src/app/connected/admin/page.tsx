@@ -1,10 +1,17 @@
 "use client";
-import {DriverReviews,Destinations} from "./reviews";
+import Link from "next/link";
+import { DriverReviews, Destinations } from "./reviews";
 import { Settlements } from "./settlements";
+import { OnboardingPanel, PhoneVerificationsPanel, ThrottleClearPanel } from "./onboarding";
+import { AttemptsPanel, FinesPanel, IssuesPanel, OrdersPanel, RefundsPanel } from "./operations";
+import { AuditLogPanel, DailyReportPanel, SellerBillsPanel, SettingsPanel } from "./finance";
 import { GuidedInput } from "@/components/forms/GuidedInput";
 import { useEffect, useState } from "react";
 import { api, read, ApiError } from "@/lib/nijomart/client";
 import { Login, useDevice, useLoad, useAction, form, field, Notice } from "../shared";
+import "./admin.css";
+
+type AdminTab = "overview" | "onboarding" | "phones" | "orders" | "dispatch" | "attempts" | "issues" | "fines" | "refunds" | "shops" | "drivers" | "finance" | "reports" | "support" | "settings" | "audit" | "security";
 
 function Credentials({ reauth = false, done }: { reauth?: boolean; done: () => void }) {
   const task = useAction();
@@ -298,26 +305,50 @@ export default function Admin() {
       throw e;
     }
   });
+  const [tab, setTab] = useState<AdminTab>("overview");
   const task = useAction();
   const roles = me.value?.roles ?? [];
+  const canOps = roles.includes("super") || roles.includes("operations");
+  const canFinance = roles.includes("super") || roles.includes("finance");
+  const canSupport = canOps || roles.includes("support");
+
+  const tabs: { id: AdminTab; label: string; show: boolean }[] = [
+    { id: "overview", label: "Overview", show: true },
+    { id: "onboarding", label: "Onboarding", show: canOps },
+    { id: "phones", label: "Verify phones", show: canOps },
+    { id: "orders", label: "Orders", show: canOps },
+    { id: "dispatch", label: "Dispatch", show: canOps },
+    { id: "attempts", label: "Attempts", show: canOps },
+    { id: "issues", label: "Issues", show: canOps || canSupport },
+    { id: "fines", label: "Fines", show: canOps },
+    { id: "refunds", label: "Refunds", show: canFinance || canOps },
+    { id: "shops", label: "Shops", show: canOps },
+    { id: "drivers", label: "Drivers", show: canOps },
+    { id: "finance", label: "Finance", show: canFinance },
+    { id: "reports", label: "Reports", show: canFinance },
+    { id: "support", label: "Support", show: canSupport },
+    { id: "settings", label: "Settings", show: roles.includes("super") },
+    { id: "audit", label: "Audit log", show: roles.includes("super") },
+    { id: "security", label: "Security", show: true },
+  ];
+
   return (
-    <div className="stack">
-      <h1>Admin desk</h1>
-      <Notice text={me.error || task.error} />
-      {me.value === null ? (
-        <div className="columns">
-          <Credentials done={me.refresh} />
-          <Enrollment />
-        </div>
-      ) : (
-        me.value && (
-          <>
-            <div className="line spread">
-              <p>Signed in · {roles.join(", ")}</p>
+    <div className="admin-page">
+      <header className="adm-top">
+        <div className="adm-top-inner">
+          <Link href="/" className="adm-brand" aria-label="NijoMart home">
+            <strong>NijoMart</strong>
+            <span>Gogamukh · Admin Desk</span>
+          </Link>
+          <div className="adm-top-actions">
+            <Link href="/" className="adm-top-btn">Back to market</Link>
+            {me.value && (
               <button
-                className="quiet"
+                type="button"
+                className="adm-top-btn"
+                disabled={task.busy}
                 onClick={() =>
-                  task.run(async () => {
+                  void task.run(async () => {
                     try {
                       await read(api.POST("/admin/auth/logout"));
                     } catch (e) {
@@ -326,23 +357,87 @@ export default function Admin() {
                     me.refresh();
                   })
                 }
-                disabled={task.busy}
               >
-                Sign out of admin
+                Sign out
               </button>
+            )}
+          </div>
+        </div>
+      </header>
+      <div className="adm-awning" aria-hidden="true" />
+      <main className="adm-main">
+        <Notice text={me.error || task.error} />
+        {me.value === null ? (
+          <div className="stack">
+            <h1>Admin sign in</h1>
+            <div className="columns">
+              <Credentials done={me.refresh} />
+              <Enrollment />
             </div>
-            <details>
-              <summary>Refresh verification</summary>
-              <Credentials reauth done={me.refresh} />
-            </details>
-            <Dashboard canReview={roles.includes("super") || roles.includes("operations")} />
-            {(roles.includes("super") || roles.includes("operations")) && <DriverReviews/>}
-            {(roles.includes("super") || roles.includes("finance")) && <Destinations/>}
-            {(roles.includes("super") || roles.includes("finance")) && <Settlements />}
-            {(roles.includes("super")||roles.includes("operations")||roles.includes("support")) && <SupportQueue/>}
-          </>
-        )
-      )}
+          </div>
+        ) : (
+          me.value && (
+            <div className="adm-workspace">
+              <aside className="adm-sidebar" aria-label="Admin navigation">
+                <div className="adm-sidebar-label">Admin desk</div>
+                <nav className="adm-nav">
+                  {tabs
+                    .filter((t) => t.show)
+                    .map((t) => (
+                      <button
+                        key={t.id}
+                        type="button"
+                        aria-current={tab === t.id ? "page" : undefined}
+                        onClick={() => setTab(t.id)}
+                      >
+                        {t.label}
+                      </button>
+                    ))}
+                </nav>
+              </aside>
+              <div className="adm-content">
+                <div className="line spread">
+                  <p>Signed in · <strong>{roles.join(", ")}</strong></p>
+                </div>
+                {tab === "overview" && <Dashboard canReview={canOps} />}
+                {tab === "onboarding" && canOps && <OnboardingPanel />}
+                {tab === "phones" && canOps && <PhoneVerificationsPanel />}
+                {tab === "orders" && canOps && <OrdersPanel />}
+                {tab === "dispatch" && canOps && <Dispatch />}
+                {tab === "attempts" && canOps && <AttemptsPanel />}
+                {tab === "issues" && (canOps || canSupport) && <IssuesPanel />}
+                {tab === "fines" && canOps && <FinesPanel />}
+                {tab === "refunds" && (canFinance || canOps) && <RefundsPanel />}
+                {tab === "shops" && canOps && <ShopReview done={me.refresh} />}
+                {tab === "drivers" && canOps && <DriverReviews />}
+                {tab === "finance" && canFinance && (
+                  <div className="stack">
+                    <SellerBillsPanel />
+                    <Destinations />
+                    <Settlements />
+                  </div>
+                )}
+                {tab === "reports" && canFinance && <DailyReportPanel />}
+                {tab === "support" && canSupport && <SupportQueue />}
+                {tab === "settings" && roles.includes("super") && <SettingsPanel />}
+                {tab === "audit" && roles.includes("super") && <AuditLogPanel />}
+                {tab === "security" && (
+                  <div className="stack">
+                    {canOps && <ThrottleClearPanel />}
+                    <details className="panel" open>
+                      <summary>Refresh admin verification</summary>
+                      <div className="stack" style={{ marginTop: 12 }}>
+                        <Credentials reauth done={me.refresh} />
+                      </div>
+                    </details>
+                  </div>
+                )}
+              </div>
+            </div>
+          )
+        )}
+      </main>
+      <footer className="adm-foot">NijoMart · Gogamukh, Dhemaji, Assam</footer>
     </div>
   );
 }
