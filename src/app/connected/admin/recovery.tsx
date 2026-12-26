@@ -79,11 +79,11 @@ export function RecoveryCasesPanel() {
                   <div className="adm-grid-2">
                     <label>
                       Sender phone
-                      <input name="senderPhone" required defaultValue={r.phone} />
+                      <input name="senderPhone" required inputMode="numeric" placeholder="Number shown in WhatsApp" />
                     </label>
                     <label>
                       WhatsApp code
-                      <input name="code" required minLength={4} maxLength={12} placeholder="Code from message" />
+                      <input name="code" required minLength={16} maxLength={40} autoComplete="off" placeholder="XXXX-XXXX-XXXX-XXXX" />
                     </label>
                   </div>
                   <div>

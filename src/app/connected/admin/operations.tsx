@@ -279,6 +279,9 @@ export function AttemptsPanel() {
                 </div>
                 <span className="adm-pill warn">{a.failure_kind}</span>
               </div>
+              {a.resolve_stopped_at && (
+              <>
+              <p className="notice">Automatic retries stopped: {a.resolve_error}. Fix the cause, then retry.</p>
               <form
                 className="line"
                 onSubmit={(e) => {
@@ -299,6 +302,8 @@ export function AttemptsPanel() {
                 <input name="reason" required minLength={5} maxLength={500} placeholder="Reason to retry resolution (5–500 chars)" />
                 <button disabled={task.busy}>Retry resolution</button>
               </form>
+              </>
+              )}
             </article>
           ))
         )}
