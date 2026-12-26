@@ -5,13 +5,14 @@ import { Settlements } from "./settlements";
 import { OnboardingPanel, PhoneVerificationsPanel, ThrottleClearPanel } from "./onboarding";
 import { AttemptsPanel, FinesPanel, IssuesPanel, OrdersPanel, RefundsPanel } from "./operations";
 import { AuditLogPanel, DailyReportPanel, SellerBillsPanel, SettingsPanel } from "./finance";
+import { CustomerLoginCodesPanel, RecoveryCasesPanel } from "./recovery";
 import { GuidedInput } from "@/components/forms/GuidedInput";
 import { useEffect, useState } from "react";
 import { api, read, ApiError } from "@/lib/nijomart/client";
 import { Login, useDevice, useLoad, useAction, form, field, Notice } from "../shared";
 import "./admin.css";
 
-type AdminTab = "overview" | "onboarding" | "phones" | "orders" | "dispatch" | "attempts" | "issues" | "fines" | "refunds" | "shops" | "drivers" | "finance" | "reports" | "support" | "settings" | "audit" | "security";
+type AdminTab = "overview" | "onboarding" | "recovery" | "phones" | "orders" | "dispatch" | "attempts" | "issues" | "fines" | "refunds" | "shops" | "drivers" | "finance" | "reports" | "support" | "settings" | "audit" | "security";
 
 function Credentials({ reauth = false, done }: { reauth?: boolean; done: () => void }) {
   const task = useAction();
@@ -315,6 +316,7 @@ export default function Admin() {
   const tabs: { id: AdminTab; label: string; show: boolean }[] = [
     { id: "overview", label: "Overview", show: true },
     { id: "onboarding", label: "Onboarding", show: canOps },
+    { id: "recovery", label: "Recovery & codes", show: canOps },
     { id: "phones", label: "Verify phones", show: canOps },
     { id: "orders", label: "Orders", show: canOps },
     { id: "dispatch", label: "Dispatch", show: canOps },
@@ -401,6 +403,12 @@ export default function Admin() {
                 </div>
                 {tab === "overview" && <Dashboard canReview={canOps} />}
                 {tab === "onboarding" && canOps && <OnboardingPanel />}
+                {tab === "recovery" && canOps && (
+                  <div className="stack">
+                    <RecoveryCasesPanel />
+                    <CustomerLoginCodesPanel />
+                  </div>
+                )}
                 {tab === "phones" && canOps && <PhoneVerificationsPanel />}
                 {tab === "orders" && canOps && <OrdersPanel />}
                 {tab === "dispatch" && canOps && <Dispatch />}

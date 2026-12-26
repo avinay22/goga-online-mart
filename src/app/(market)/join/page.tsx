@@ -29,32 +29,79 @@ function deviceId(): string {
   }
 }
 
-type Step = "number" | "again" | "login";
+type Step = "number" | "again" | "login" | "activate" | "recover" | "reset";
 function JoinForm() {
   const params = useSearchParams();
   const router = useRouter();
   const { refreshUser, user } = useMarket();
   const next = safeNext(params.get("next"));
-  const [step, setStep] = useState<Step>(params.get("mode") === "login" ? "login" : "number");
+  const initialMode = params.get("mode");
+  const [step, setStep] = useState<Step>(
+    initialMode === "login" ? "login" : initialMode === "activate" ? "activate" : initialMode === "recover" ? "recover" : "number",
+  );
   const [phone, setPhone] = useState("");
   const [name, setName] = useState("");
   const [again, setAgain] = useState("");
   const [password, setPassword] = useState("");
   const [pin, setPin] = useState("");
+  const [code, setCode] = useState("");
+  const [resetToken, setResetToken] = useState("");
+  const [recoveryCode, setRecoveryCode] = useState<{ code: string; expiresAt: string } | null>(null);
+  const [info, setInfo] = useState("");
   const [show, setShow] = useState(false);
   const task = useAction();
   const same = again.length === 10 && again === phone;
 
   function go(to: Step) {
     task.setError("");
+    setInfo("");
     setAgain("");
     setPassword("");
     setPin("");
+    setCode("");
+    setRecoveryCode(null);
     setStep(to);
   }
   function submit(e: FormEvent) {
     e.preventDefault();
     void task.run(async () => {
+      if (step === "activate") {
+        const rawCode = code.trim();
+        if (rawCode.length < 16 || rawCode.length > 40)
+          throw Error("Enter the 16–40 character activation code from the NijoMart team.");
+        if (password.length < 8 || password.length > 128)
+          throw Error("Your password needs 8–128 characters.");
+        if (pin.length !== 4) throw Error("Your PIN needs 4 digits.");
+        await read(
+          api.POST("/auth/customer/activate", {
+            body: { code: rawCode, password, pin, deviceId: deviceId() },
+          }),
+        );
+        refreshUser();
+        router.replace(next);
+        return;
+      }
+      if (step === "recover") {
+        if (!isMobile(phone)) throw Error("Enter a 10-digit mobile number that starts with 6, 7, 8 or 9.");
+        const res = await read(api.POST("/auth/recovery/request", { body: { phone, scope: "customer" } }));
+        setRecoveryCode(res);
+        return;
+      }
+      if (step === "reset") {
+        if (resetToken.trim().length < 16) throw Error("Paste the reset token sent by the NijoMart team.");
+        if (password.length < 8 || password.length > 128)
+          throw Error("Your new password needs 8–128 characters.");
+        await read(
+          api.POST("/auth/recovery/reset", {
+            body: { resetToken: resetToken.trim(), newPassword: password },
+          }),
+        );
+        setInfo("Password updated. You can now log in with your new password.");
+        setStep("login");
+        setPassword("");
+        setResetToken("");
+        return;
+      }
       if (!isMobile(phone)) throw Error("Enter a 10-digit mobile number that starts with 6, 7, 8 or 9.");
       if (step === "number") {
         if (!name.trim()) throw Error("Please enter your name.");
@@ -183,6 +230,7 @@ function JoinForm() {
       {step === "login" && (
         <>
           <h1>Welcome back</h1>
+          {info && <p className="nj-good" role="status">{info}</p>}
           <label className="nj-field">
             Mobile number
             <input type="tel" inputMode="numeric" autoComplete="username" placeholder="10-digit number" value={phone} onChange={(e) => setPhone(mobile(e.target.value))} />
@@ -191,7 +239,74 @@ function JoinForm() {
           {showBox}
           <Notice text={task.error} />
           <button className="nj-btn" disabled={task.busy}>{task.busy ? "Logging in…" : "Log in"}</button>
+          <button type="button" className="nj-btn nj-btn-text" onClick={() => go("recover")}>Forgot password?</button>
+          <button type="button" className="nj-btn nj-btn-text" onClick={() => go("activate")}>Have an activation code?</button>
           <button type="button" className="nj-btn nj-btn-text" onClick={() => go("number")}>I am new here</button>
+        </>
+      )}
+      {step === "activate" && (
+        <>
+          <div>
+            <h1>Activate your account</h1>
+            <p style={{ marginTop: 6 }}>Use the one-time code issued by the NijoMart team.</p>
+          </div>
+          <label className="nj-field">
+            Activation code
+            <input required minLength={16} maxLength={40} autoComplete="off" placeholder="Paste activation code" value={code} onChange={(e) => setCode(e.target.value)} />
+          </label>
+          {passwordBox}
+          {showBox}
+          <label className="nj-field">
+            Pick a 4-digit PIN
+            <input type={show ? "text" : "password"} inputMode="numeric" autoComplete="off" value={pin} onChange={(e) => setPin(digits(e.target.value, 4))} />
+          </label>
+          <Notice text={task.error} />
+          <button className="nj-btn" disabled={task.busy}>{task.busy ? "Activating…" : "Activate & log in"}</button>
+          <button type="button" className="nj-btn nj-btn-text" onClick={() => go("login")}>Back to log in</button>
+        </>
+      )}
+      {step === "recover" && (
+        <>
+          <div>
+            <h1>Reset your password</h1>
+            <p style={{ marginTop: 6 }}>Get a WhatsApp code and our team will send you a reset token.</p>
+          </div>
+          {recoveryCode ? (
+            <div className="nj-bubble" role="status">
+              Send this code on WhatsApp from {phone}
+              <strong>{recoveryCode.code}</strong>
+            </div>
+          ) : (
+            <label className="nj-field">
+              Mobile number
+              <input type="tel" inputMode="numeric" autoComplete="tel-national" placeholder="10-digit number" value={phone} onChange={(e) => setPhone(mobile(e.target.value))} />
+            </label>
+          )}
+          <Notice text={task.error} />
+          {!recoveryCode && <button className="nj-btn" disabled={task.busy}>{task.busy ? "Requesting…" : "Get WhatsApp code"}</button>}
+          <button type="button" className="nj-btn nj-btn-line" onClick={() => go("reset")}>I already have a reset token</button>
+          <button type="button" className="nj-btn nj-btn-text" onClick={() => go("login")}>Back to log in</button>
+        </>
+      )}
+      {step === "reset" && (
+        <>
+          <div>
+            <h1>Set a new password</h1>
+            <p style={{ marginTop: 6 }}>Paste the reset token our team sent you.</p>
+          </div>
+          <label className="nj-field">
+            Reset token
+            <input required autoComplete="off" placeholder="Paste reset token" value={resetToken} onChange={(e) => setResetToken(e.target.value)} />
+          </label>
+          <label className="nj-field">
+            New password
+            <input type={show ? "text" : "password"} required minLength={8} maxLength={128} autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+            <small>8–128 characters with uppercase, lowercase, number and special character.</small>
+          </label>
+          {showBox}
+          <Notice text={task.error} />
+          <button className="nj-btn" disabled={task.busy}>{task.busy ? "Saving…" : "Save new password"}</button>
+          <button type="button" className="nj-btn nj-btn-text" onClick={() => go("login")}>Back to log in</button>
         </>
       )}
     </form>

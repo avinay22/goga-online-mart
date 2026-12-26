@@ -249,6 +249,8 @@ export function AttemptsPanel() {
   const reports = useLoad("admin-problem-reports", () =>
     read(api.GET("/admin/problem-reports", { params: { query: { limit: 30, offset: 0 } } })),
   );
+  const task = useAction();
+  const [ok, setOk] = useState("");
   const attempts = list.value ?? [];
   const reportRows = reports.value?.reports ?? [];
   return (
@@ -261,19 +263,42 @@ export function AttemptsPanel() {
           </div>
           <button type="button" className="quiet" onClick={list.refresh}>Refresh</button>
         </div>
-        <Notice text={list.error} />
+        <Notice text={list.error || task.error} />
+        {ok && <p className="success" role="status">{ok}</p>}
         {!list.value ? (
           <p>Loading attempts…</p>
         ) : attempts.length === 0 ? (
           <p>No open failed delivery attempts.</p>
         ) : (
           attempts.map((a) => (
-            <article className="row line spread" key={a.id}>
-              <div>
-                <h3>Order {a.order_id.slice(0, 8)} · {a.failure_kind}</h3>
-                <p>Reported {fmtDate(a.reported_at)} · Status: {a.status.replaceAll("_", " ")}</p>
+            <article className="row stack" key={a.id}>
+              <div className="line spread">
+                <div>
+                  <h3>Order {a.order_id.slice(0, 8)} · {a.failure_kind}</h3>
+                  <p>Reported {fmtDate(a.reported_at)} · Status: {a.status.replaceAll("_", " ")}</p>
+                </div>
+                <span className="adm-pill warn">{a.failure_kind}</span>
               </div>
-              <span className="adm-pill warn">{a.failure_kind}</span>
+              <form
+                className="line"
+                onSubmit={(e) => {
+                  const reason = field(form(e), "reason");
+                  setOk("");
+                  void task.run(async () => {
+                    await read(
+                      api.POST("/admin/attempts/{id}/retry-resolution", {
+                        params: { path: { id: a.id } },
+                        body: { reason },
+                      }),
+                    );
+                    setOk(`Retried resolution for order ${a.order_id.slice(0, 8)}.`);
+                    list.refresh();
+                  });
+                }}
+              >
+                <input name="reason" required minLength={5} maxLength={500} placeholder="Reason to retry resolution (5–500 chars)" />
+                <button disabled={task.busy}>Retry resolution</button>
+              </form>
             </article>
           ))
         )}
