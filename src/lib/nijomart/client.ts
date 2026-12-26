@@ -30,7 +30,11 @@ export async function read<T>(
     const message = error?.issues?.map((i) => i.path + " " + i.message).join(", ") || error?.error;
     throw new ApiError(
       response.status,
-      response.status === 429 ? "Please wait before trying again." : message || "Request failed",
+      response.status === 429
+        ? "Please wait before trying again."
+        : response.status === 403 && message === "Forbidden" && response.url.includes("/admin/")
+          ? "Not allowed. Admin changes need verification from the last 5 minutes: open Security, verify again, then retry."
+          : message || "Request failed",
     );
   }
   return data;

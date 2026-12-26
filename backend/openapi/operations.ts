@@ -131,7 +131,8 @@ route(`post ${appPath}`, 'Start a seller or driver application', ops, step,
       shop: { name: 'Example Shop', addressText: 'Example market road', lat: 27.4, lng: 94.3 } } });
 route(`get ${appPath}`, 'List applications and pending activation notices', ops,
   obj({ applications: list(obj({ id, role: str, phone: str, fullName: str, email: nullable, status: str, version: n,
-    userId: id.nullable(), grantVersion: n.nullable(), loginId: nullable, noticePending: bool })) }), { query: page });
+    userId: id.nullable(), grantVersion: n.nullable(), loginId: nullable, vehicleType: nullable,
+    driverStatus: nullable, documentsValidUntil: nullable, noticePending: bool })) }), { query: page });
 route(`post ${appPath}/{id}/verify`, 'Record that documents and phone were checked off the system', ops, step,
   { body: onboarding.verifyBody, errors: changed, note: needsFresh, example: { version: 1, documentsVerified: true, phoneVerified: true } });
 route(`post ${appPath}/{id}/approve`, 'Approve with a second administrator', ops,

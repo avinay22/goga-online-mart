@@ -121,6 +121,6 @@
   .adm-sidebar { position: static; padding: 8px; }
   .adm-sidebar-label { display: none; }
   .adm-nav { display: flex; overflow-x: auto; gap: 6px; }
-  .adm-nav button { width: auto; white-space: nowrap; padding: 0 14px; }
+  .adm-nav button { flex: 0 0 auto; width: auto; white-space: nowrap; padding: 0 14px; }
   .admin-page .columns, .admin-page .adm-grid-2 { grid-template-columns: 1fr; }
 }
