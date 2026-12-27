@@ -16,7 +16,7 @@
     "@fontsource-variable/gabarito": "^5.3.1",
     "@hookform/resolvers": "^7.0.10",
     "@supabase/ssr": "^0.5.2",
-    "@supabase/supabase-js": "^2.48.1",
+    "@supabase/supabase-js": "^2.121.0",
     "clsx": "^2.1.1",
     "leaflet": "^1.9.4",
     "lucide-react": "^0.475.0",
