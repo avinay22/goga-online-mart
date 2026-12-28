@@ -319,6 +319,12 @@ export default function Admin() {
   const canFinance = roles.includes("super") || roles.includes("finance");
   const canSupport = canOps || roles.includes("support");
 
+  const groups: [string, AdminTab[]][] = [
+    ["Operations", ["overview", "orders", "dispatch", "attempts", "issues", "support"]],
+    ["People", ["onboarding", "recovery", "phones", "shops", "drivers", "leaving"]],
+    ["Money", ["payouts", "refunds", "fines", "finance", "reports"]],
+    ["System", ["settings", "audit", "security"]],
+  ];
   const tabs: { id: AdminTab; label: string; show: boolean }[] = [
     { id: "overview", label: "Overview", show: true },
     { id: "onboarding", label: "Onboarding", show: canOps },
@@ -403,18 +409,26 @@ export default function Admin() {
                   </select>
                 </label>
                 <nav className="adm-nav">
-                  {tabs
-                    .filter((t) => t.show)
-                    .map((t) => (
-                      <button
-                        key={t.id}
-                        type="button"
-                        aria-current={tab === t.id ? "page" : undefined}
-                        onClick={() => setTab(t.id)}
-                      >
-                        {t.label}
-                      </button>
-                    ))}
+                  {groups.map(([group, ids]) => {
+                    const items = tabs.filter((t) => t.show && ids.includes(t.id));
+                    return (
+                      items.length > 0 && (
+                        <div className="adm-group" key={group}>
+                          <span>{group}</span>
+                          {items.map((t) => (
+                            <button
+                              key={t.id}
+                              type="button"
+                              aria-current={tab === t.id ? "page" : undefined}
+                              onClick={() => setTab(t.id)}
+                            >
+                              {t.label}
+                            </button>
+                          ))}
+                        </div>
+                      )
+                    );
+                  })}
                 </nav>
               </aside>
               <div className="adm-content">
@@ -533,7 +547,11 @@ function Dispatch() {
     () => read(api.GET("/admin/dispatch")),
     () => window.location.reload(),
   );
-  const local = useLocalPage(value);
+  const [query, setQuery] = useState("");
+  const found = value?.filter((t) =>
+    [t.orderId, t.driverId, t.status].join(" ").toLowerCase().includes(query.trim().toLowerCase()),
+  );
+  const local = useLocalPage(found);
   const task = useAction();
   useEffect(() => {
     const t = setInterval(() => {
@@ -551,10 +569,15 @@ function Dispatch() {
       </div>
       <Notice text={error && value ? "Could not refresh. Showing the last loaded trips. Actions are paused." : error} />
       <Notice text={task.error} />
+      <label>
+        Search trips
+        <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Order, driver or status" />
+      </label>
       {value?.length === 0 && <p>No open trips</p>}
+      {!!value?.length && found?.length === 0 && <p>No trips match.</p>}
       <Pager label="Live dispatch" {...local} count={local.rows?.length} disabled={task.busy} />
       {local.rows?.map((t) => (
-        <div key={t.id} className="stack">
+        <div key={t.id} className="stack adm-card">
           <strong>
             {t.escalatedAt ? "No driver accepted" : t.status.replace("_", " ")} · Round {t.round}
           </strong>

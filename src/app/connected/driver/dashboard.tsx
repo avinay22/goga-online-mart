@@ -18,7 +18,7 @@ export function Dashboard() {
   const d = v?.profile;
   return (
     <section className="stack">
-      <div className="line">
+      <div className="nj-tabs">
         {["Overview", "Trips", "Earnings", "Profile", "Help"].map((t) => (
           <button
             key={t}

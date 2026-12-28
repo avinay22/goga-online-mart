@@ -349,6 +349,9 @@ const s = StyleSheet.create({
   error: { color: '#9B2732', lineHeight: 20 },
   btn: { borderRadius: 14, padding: 16, backgroundColor: '#154936', alignItems: 'center' },
   quiet: { backgroundColor: '#EEF3EC' },
+  stop: { gap: 8, padding: 14, borderRadius: 14, borderWidth: 1, borderColor: '#DCE3D8', borderLeftWidth: 6, borderLeftColor: '#154936' },
+  dropoff: { borderLeftColor: '#D99A1E' },
+  offer: { gap: 8, padding: 14, borderRadius: 14, borderWidth: 2, borderColor: '#D99A1E' },
   btnText: { color: 'white', fontWeight: '700', fontSize: 16 },
 });
 
@@ -429,7 +432,7 @@ function Trips({ token, online }: { token: string; online: boolean }) {
  {trip.stops.some(stop=>stop.kind==='dropoff'&&stop.ready)&&(trip.reported?<Text style={s.note}>Customer unavailable report sent for review.</Text>:trip.arrivedAt?<><Text style={s.note}>Arrived at {new Date(trip.arrivedAt).toLocaleTimeString()}. Wait 10 minutes before reporting.</Text>
  <Button quiet title="Report unavailable customer" disabled={busy || stale} onPress={()=>void run(()=>api.tripAction(token,trip.id,'unavailable'))}/></>:<Button quiet title="Mark arrival at customer pin" disabled={busy || stale} onPress={()=>void run(()=>api.tripAction(token,trip.id,'arrive'))}/>)}
           {trip.stops.map((stop) => (
-            <View key={stop.id} style={{ gap: 8 }}>
+            <View key={stop.id} style={[s.stop, stop.kind === 'dropoff' && s.dropoff]}>
               <Text style={s.kicker}>{stop.kind.toUpperCase()}</Text>
               <Text style={s.label}>{stop.label}</Text>
               <Text style={s.note}>
@@ -500,7 +503,7 @@ function Trips({ token, online }: { token: string; online: boolean }) {
           {data?.offers.map((f) => {
             const secs = Math.ceil((Date.parse(f.expiresAt) - now) / 1000);
             return (
-              <View key={f.id} style={{ gap: 8 }}>
+              <View key={f.id} style={s.offer}>
                 <Text style={s.label}>
                   {money(f.payPaise)} · {f.kind.replace('_', ' ')}
                 </Text>
