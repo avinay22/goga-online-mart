@@ -20,7 +20,7 @@
     "mock:pay": "node --import tsx src/db/mock-pay.ts"
   },
   "dependencies": {
-    "@fastify/cors": "^10.0.2",
+    "@fastify/cors": "^11.4.3",
     "argon2": "^0.45.2",
     "dotenv": "^16.4.7",
     "fastify": "^5.2.1",
