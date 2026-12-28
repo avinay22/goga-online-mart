@@ -350,6 +350,7 @@ function DriverApproval({ userId, cycle, approved, validUntil, done }: {
         className="stack"
         onSubmit={(e) => {
           const d = form(e);
+          if (!confirm("Approve this driver?")) return;
           void task.run(async () => {
             await read(
               api.POST("/admin/onboarding/drivers/{id}/approve", {

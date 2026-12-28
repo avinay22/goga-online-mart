@@ -2,6 +2,7 @@ import { useEffect, useState, useRef } from 'react';
 import {
   AppState,
   Alert,
+  Linking,
   Pressable,
   SafeAreaView,
   ScrollView,
@@ -355,6 +356,7 @@ function Trips({ token, online }: { token: string; online: boolean }) {
   const [data, setData] = useState<api.Work>();
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [stale, setStale] = useState(false);
   const [now, setNow] = useState(Date.now);
   const [code, setCode] = useState('');
   const [revision, reload] = useState(0);
@@ -367,11 +369,17 @@ function Trips({ token, online }: { token: string; online: boolean }) {
       loading = true;
       try {
         const next = await api.work(token);
-        if (live) setData(next);
+        if (live) {
+          setData(next);
+          setStale(false);
+        }
       } catch (e) {
         if (live) {
-          setError(explain(e));
-          setData(undefined);
+          setStale(true);
+          if (e instanceof api.ExpiredSession) {
+            setData(undefined);
+            setError(explain(e));
+          }
         }
       } finally {
         loading = false;
@@ -407,14 +415,19 @@ function Trips({ token, online }: { token: string; online: boolean }) {
     <View style={s.card}>
       <Text style={s.heading}>{trip ? 'Current trip' : 'Delivery offers'}</Text>
       {!!error && <Text style={s.error}>{error}</Text>}
+      {stale && (
+        <Text accessibilityRole="alert" style={s.error}>
+          Could not refresh. Retrying. Actions are paused.
+        </Text>
+      )}
       {data && <Text style={s.note}>Delivery earnings · {money(data.earnedPaise)}</Text>}
       {trip ? (
         <>
           <Text style={s.label}>Estimated pay · {money(trip.payPaise)}</Text>
  {trip.status==='assigned'&&trip.respondBy&&<><Text style={s.note}>Check in by {new Date(trip.respondBy).toLocaleTimeString()} or refresh location to keep this trip.</Text>
- <Button title="I’m still on this trip" disabled={busy} onPress={()=>void run(()=>api.tripAction(token,trip.id,'check-in'))}/></>}
+ <Button title="I’m still on this trip" disabled={busy || stale} onPress={()=>void run(()=>api.tripAction(token,trip.id,'check-in'))}/></>}
  {trip.stops.some(stop=>stop.kind==='dropoff'&&stop.ready)&&(trip.reported?<Text style={s.note}>Customer unavailable report sent for review.</Text>:trip.arrivedAt?<><Text style={s.note}>Arrived at {new Date(trip.arrivedAt).toLocaleTimeString()}. Wait 10 minutes before reporting.</Text>
- <Button quiet title="Report unavailable customer" disabled={busy} onPress={()=>void run(()=>api.tripAction(token,trip.id,'unavailable'))}/></>:<Button quiet title="Mark arrival at customer pin" disabled={busy} onPress={()=>void run(()=>api.tripAction(token,trip.id,'arrive'))}/>)}
+ <Button quiet title="Report unavailable customer" disabled={busy || stale} onPress={()=>void run(()=>api.tripAction(token,trip.id,'unavailable'))}/></>:<Button quiet title="Mark arrival at customer pin" disabled={busy || stale} onPress={()=>void run(()=>api.tripAction(token,trip.id,'arrive'))}/>)}
           {trip.stops.map((stop) => (
             <View key={stop.id} style={{ gap: 8 }}>
               <Text style={s.kicker}>{stop.kind.toUpperCase()}</Text>
@@ -422,10 +435,19 @@ function Trips({ token, online }: { token: string; online: boolean }) {
               <Text style={s.note}>
                 {stop.lat}, {stop.lng}
               </Text>
+              <Button
+                quiet
+                title="Open directions"
+                onPress={() =>
+                  void Linking.openURL(
+                    `https://www.google.com/maps/dir/?api=1&destination=${stop.lat},${stop.lng}`,
+                  ).catch(() => setError('Could not open maps.'))
+                }
+              />
               {stop.kind === 'pickup' ? (
                 <Button
                   title={stop.ready ? 'Confirm pickup' : 'Waiting for shop'}
-                  disabled={!stop.ready || busy}
+                  disabled={!stop.ready || busy || stale}
                   onPress={() =>
                     Alert.alert('Have you collected the items?', stop.label, [
                       { text: 'Back' },
@@ -449,7 +471,7 @@ function Trips({ token, online }: { token: string; online: boolean }) {
                   />
                   <Button
                     title="Confirm delivery"
-                    disabled={busy || code.length !== 6}
+                    disabled={busy || stale || code.length !== 6}
                     onPress={() => void run(() => api.deliver(token, trip.id, code))}
                   />
                 </>
@@ -462,7 +484,7 @@ function Trips({ token, online }: { token: string; online: boolean }) {
             <Button
               quiet
               title="Release trip"
-              disabled={busy}
+              disabled={busy || stale}
               onPress={() =>
                 Alert.alert('Release this trip?', 'It will be offered to another driver.', [
                   { text: 'Keep' },
@@ -486,13 +508,13 @@ function Trips({ token, online }: { token: string; online: boolean }) {
                   {f.bags} bag units · {(f.distanceM / 1000).toFixed(1)} km order distance
                 </Text>
                 <Button
-                  disabled={busy || secs <= 0}
+                  disabled={busy || stale || secs <= 0}
                   title={secs > 0 ? 'Accept · ' + secs + 's' : 'Expired'}
                   onPress={() => void run(() => api.offer(token, f.id, 'accept'))}
                 />
                 <Button
                   quiet
-                  disabled={busy || secs <= 0}
+                  disabled={busy || stale || secs <= 0}
                   title="Decline"
                   onPress={() => void run(() => api.offer(token, f.id, 'reject'))}
                 />

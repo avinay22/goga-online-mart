@@ -390,6 +390,18 @@ export default function Admin() {
             <div className="adm-workspace">
               <aside className="adm-sidebar" aria-label="Admin navigation">
                 <div className="adm-sidebar-label">Admin desk</div>
+                <label className="adm-jump">
+                  Section
+                  <select value={tab} onChange={(e) => setTab(e.target.value as typeof tab)}>
+                    {tabs
+                      .filter((t) => t.show)
+                      .map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.label}
+                        </option>
+                      ))}
+                  </select>
+                </label>
                 <nav className="adm-nav">
                   {tabs
                     .filter((t) => t.show)

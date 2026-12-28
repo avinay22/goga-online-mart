@@ -223,6 +223,7 @@ export function DriverPayoutsPanel() {
                     <form className="stack" onSubmit={(e) => {
                       const data = form(e);
                       const at = field(data, "at");
+                      if (!confirm(`Record ${rupees(b.net)} as paid? This cannot be undone here.`)) return;
                       void task.run(async () => {
                         await read(api.POST("/admin/driver-payouts/{id}/decision", {
                           params,

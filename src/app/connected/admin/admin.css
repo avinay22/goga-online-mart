@@ -144,3 +144,19 @@
   padding: 0;
   min-width: 0;
 }
+
+/* Narrow screens: a section picker above the sideways row of tabs. */
+.admin-page .adm-jump {
+  display: none;
+}
+@media (max-width: 860px) {
+  .admin-page .adm-jump {
+    display: grid;
+    gap: 4px;
+    width: 100%;
+  }
+  .admin-page .adm-jump select {
+    min-height: 44px;
+    width: 100%;
+  }
+}

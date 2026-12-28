@@ -207,3 +207,25 @@
   padding: 0;
   min-width: 0;
 }
+
+/* Even spacing and full-width controls, easier to tap on a phone. */
+.nj-driver .stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.nj-driver .stack > * {
+  margin: 0;
+}
+.nj-driver .panel {
+  border: 1px solid rgba(11, 74, 87, 0.15);
+  border-radius: 14px;
+  padding: 14px;
+}
+.nj-driver .nj-driver-actions {
+  border: 0;
+  padding: 0;
+}
+.nj-driver-back {
+  white-space: nowrap;
+}
