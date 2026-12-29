@@ -137,6 +137,7 @@ export function DriverPayoutsPanel() {
     list.refresh();
     destinations.refresh();
   };
+  const [show, setShow] = useState("");
   return (
     <section className="panel stack">
       <div className="line spread">
@@ -183,8 +184,35 @@ export function DriverPayoutsPanel() {
           <h3>Driver statements</h3>
           <Notice text={destinations.error} />
           <Pager label="Driver statements" page={list.page} count={value.batches.length} disabled={task.busy} />
+          <div className="adm-totals">
+            {[
+              ["Open", value.batches.filter((b) => b.status !== "paid")],
+              ["Overdue", value.batches.filter((b) => b.overdue && b.status !== "paid")],
+              ["Paid", value.batches.filter((b) => b.status === "paid")],
+            ].map(([label, list]) => {
+              const items = list as typeof value.batches;
+              return (
+                <div key={label as string}>
+                  <small>{label as string} · this page</small>
+                  <strong>{rupees(String(items.reduce((sum, b) => sum + Number(b.net), 0)))}</strong>
+                  <small>{items.length} statements</small>
+                </div>
+              );
+            })}
+          </div>
+          <label>
+            Show
+            <select value={show} onChange={(e) => setShow(e.target.value)}>
+              <option value="">All statements on this page</option>
+              {[...new Set(value.batches.map((b) => b.status))].map((status) => (
+                <option key={status} value={status}>
+                  {status.replaceAll("_", " ")}
+                </option>
+              ))}
+            </select>
+          </label>
           {!value.batches.length && <p>No statements on this page.</p>}
-          {value.batches.map((b) => {
+          {value.batches.filter((b) => !show || b.status === show).map((b) => {
             const params = { path: { id: b.id } };
             const expected = { expectedNet: b.net, destinationId: b.destinationId };
             const current = destinations.value?.find((d) => d.driverId === b.driverId && d.verifiedAt);
