@@ -30,7 +30,7 @@ export function OrdersPanel() {
       <div className="line spread">
         <div>
           <h2>Orders</h2>
-          <p>Browse all marketplace orders and payment states.</p>
+          <p>Online payments only. Customer payments are separate from driver payouts.</p>
         </div>
         <div className="line">
           <select
@@ -53,7 +53,7 @@ export function OrdersPanel() {
       <Pager label="Orders" page={list.page} count={list.value ? rows.length : undefined} />
       {rows.length > 0 && shown.length === 0 && <p>No results on this page.</p>}
       {!list.value ? (
-        <p>Loading orders…</p>
+        !list.error && <p role="status">Loading orders...</p>
       ) : rows.length === 0 ? (
         <p>No orders match this filter.</p>
       ) : (
@@ -68,10 +68,10 @@ export function OrdersPanel() {
             </div>
             <div className="line">
               <span className={"adm-pill " + (o.payment_status === "paid" ? "ok" : o.payment_status === "failed" ? "danger" : "warn")}>
-                {o.payment_status.replaceAll("_", " ")}
+                Online payment: {o.payment_status === "unpaid" && o.status === "pending_payment" ? "awaiting confirmation" : o.payment_status.replaceAll("_", " ")}
               </span>
               <span className={"adm-pill " + (o.status === "completed" ? "ok" : o.status === "cancelled" ? "danger" : "warn")}>
-                {o.status.replaceAll("_", " ")}
+                Order: {o.status.replaceAll("_", " ")}
               </span>
             </div>
           </article>

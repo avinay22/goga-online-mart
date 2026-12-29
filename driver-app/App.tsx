@@ -465,7 +465,7 @@ function Trips({ token, online }: { token: string; online: boolean }) {
                 />
               ) : stop.ready ? (
                 <>
-                  <Text style={s.note}>Enter the customer’s six digits at handover.</Text>
+                  <Text style={s.note}>Online payment only. Do not collect cash. Ask for the six-digit delivery code only at handover. Never ask for a payment PIN.</Text>
                   <TextInput
                     style={s.input}
                     accessibilityLabel="Delivery code"

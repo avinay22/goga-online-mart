@@ -489,7 +489,7 @@ function Work({ online }: { online: boolean }) {
                       name="code"
                       required
                       digits={6}
-                      hint="Ask for the six digits only at handover."
+                      hint="Online payment only. Do not collect cash. Ask for the six-digit delivery code only at handover. Never ask for a payment PIN."
                       autoComplete="off"
                     />
                   </label>

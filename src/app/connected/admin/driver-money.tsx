@@ -154,6 +154,7 @@ export function DriverPayoutsPanel() {
               type="button"
               disabled={task.busy || !value.enabled}
               onClick={() => void task.run(async () => {
+                if (!confirm("Prepare all due driver statements across all pages?")) return;
                 const r = await read(api.POST("/admin/driver-payouts/run"));
                 setNote(`Statements made: ${r.created}. Failed: ${r.failed}.`);
                 reload();
@@ -194,8 +195,8 @@ export function DriverPayoutsPanel() {
               return (
                 <div key={label as string}>
                   <small>{label as string} · this page</small>
-                  <strong>{rupees(String(items.reduce((sum, b) => sum + Number(b.net), 0)))}</strong>
-                  <small>{items.length} statements</small>
+                  <strong>{items.length}</strong>
+                  <small>{items.length === 1 ? "statement" : "statements"}</small>
                 </div>
               );
             })}
@@ -229,24 +230,25 @@ export function DriverPayoutsPanel() {
                   {b.reference ? ` · Ref ${b.reference}` : ""}
                   {b.reason ? ` · ${b.reason}` : ""}
                 </p>
-                {b.status === "ready" && (
+                {value.enabled && b.status === "ready" && (
                   <button type="button" disabled={task.busy} onClick={() => void task.run(async () => {
-                    if (!confirm(`Start paying ${rupees(b.net)}? Send the money only after this.`)) return;
+                    if (!confirm(`Begin a payout record for driver ${short(b.driverId)} (${rupees(b.net)})? This does not transfer funds.`)) return;
                     await read(api.POST("/admin/driver-payouts/{id}/decision", { params, body: { action: "begin", ...expected } }));
                     await done();
                   })}>
-                    Start transfer
+                    Begin payout record
                   </button>
                 )}
-                {b.status === "failed" && (
+                {value.enabled && b.status === "failed" && (
                   <button type="button" disabled={task.busy} onClick={() => void task.run(async () => {
+                    if (!confirm(`Retry this payout record for driver ${short(b.driverId)} (${rupees(b.net)})?`)) return;
                     await read(api.POST("/admin/driver-payouts/{id}/decision", { params, body: { action: "retry", ...expected } }));
                     await done();
                   })}>
                     Retry
                   </button>
                 )}
-                {b.status === "transfer_pending" && (
+                {value.enabled && b.status === "transfer_pending" && (
                   <>
                     <form className="stack" onSubmit={(e) => {
                       const data = form(e);
@@ -282,6 +284,7 @@ export function DriverPayoutsPanel() {
                     <form className="stack" onSubmit={(e) => {
                       const data = form(e);
                       void task.run(async () => {
+                        if (!confirm(`Record this transfer as failed for driver ${short(b.driverId)} (${rupees(b.net)})?`)) return;
                         await read(api.POST("/admin/driver-payouts/{id}/decision", {
                           params,
                           body: {
@@ -310,10 +313,11 @@ export function DriverPayoutsPanel() {
                     </form>
                   </>
                 )}
-                {notStarted && current && current.id !== b.destinationId && (
+                {value.enabled && notStarted && current && current.id !== b.destinationId && (
                   <form className="line" onSubmit={(e) => {
                     const reason = field(form(e), "reason");
                     void task.run(async () => {
+                      if (!confirm(`Switch this statement to the new account for driver ${short(b.driverId)} (${rupees(b.net)})?`)) return;
                       await read(api.POST("/admin/driver-payouts/{id}/decision", {
                         params, body: { action: "rebind", ...expected, newDestinationId: current.id, reason },
                       }));
@@ -324,10 +328,11 @@ export function DriverPayoutsPanel() {
                     <button disabled={task.busy}>Use new account</button>
                   </form>
                 )}
-                {notStarted && (
+                {value.enabled && notStarted && (
                   <form className="line" onSubmit={(e) => {
                     const reason = field(form(e), "reason");
                     void task.run(async () => {
+                      if (!confirm(`Cancel this statement for driver ${short(b.driverId)} (${rupees(b.net)})?`)) return;
                       await read(api.POST("/admin/driver-payouts/{id}/decision", { params, body: { action: "cancel", ...expected, reason } }));
                       await done();
                     });
