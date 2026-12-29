@@ -207,3 +207,37 @@
   padding: 0;
   min-width: 0;
 }
+
+/* Even spacing and full-width controls, easier to tap on a phone. */
+.nj-driver .stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.nj-driver .stack > * {
+  margin: 0;
+}
+.nj-driver .panel {
+  border: 1px solid rgba(11, 74, 87, 0.15);
+  border-radius: 14px;
+  padding: 14px;
+}
+.nj-driver .nj-driver-actions {
+  border: 0;
+  padding: 0;
+}
+.nj-driver-back {
+  white-space: nowrap;
+}
+
+.nj-driver .nj-status::before { content: "● "; color: #9aa5a8; }
+.nj-driver .nj-status.nj-on::before { color: #1f8a4c; }
+.nj-driver .nj-offer { border-width: 2px; border-color: #f4b942; }
+.nj-driver .nj-offer > strong { font-size: 1.5rem; }
+.nj-driver .nj-stop { border-left: 6px solid #0b4a57; }
+.nj-driver .nj-stop.nj-dropoff { border-left-color: #f4b942; }
+.nj-driver .nj-badge { font-weight: 800; letter-spacing: 0.08em; }
+.nj-driver .nj-stop a { display: flex; align-items: center; justify-content: center; min-height: 44px; border: 1px solid #0b4a57; border-radius: 12px; font-weight: 700; }
+.nj-driver .nj-tabs { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 8px; }
+.nj-driver .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; }
+.nj-driver .metric { font-size: 1.5rem; font-weight: 800; }

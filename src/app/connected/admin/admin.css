@@ -144,3 +144,29 @@
   padding: 0;
   min-width: 0;
 }
+
+/* Narrow screens: a section picker above the sideways row of tabs. */
+.admin-page .adm-jump {
+  display: none;
+}
+@media (max-width: 860px) {
+  .admin-page .adm-jump {
+    display: grid;
+    gap: 4px;
+    width: 100%;
+  }
+  .admin-page .adm-jump select {
+    min-height: 44px;
+    width: 100%;
+  }
+}
+
+.admin-page .adm-group { display: grid; gap: 4px; }
+.admin-page .adm-group > span { font-size: 0.72rem; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: var(--adm-muted); margin-top: 10px; }
+.admin-page .adm-card, .admin-page article.row { border: 1px solid var(--adm-line); border-radius: 14px; padding: 14px; background: #fff; overflow-wrap: anywhere; }
+.admin-page table { display: block; max-width: 100%; overflow-x: auto; }
+.admin-page input, .admin-page select { max-width: 100%; }
+@media (max-width: 860px) {
+  .admin-page .adm-group { display: flex; flex: 0 0 auto; }
+  .admin-page .adm-group > span { display: none; }
+}

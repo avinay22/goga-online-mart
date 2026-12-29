@@ -114,7 +114,7 @@ function Availability() {
   if (!value) return <p>Checking availability…</p>;
   return (
     <>
-      <h2 aria-live="polite">{value.online ? "Online" : "Offline"}</h2>
+      <h2 aria-live="polite" className={"nj-status" + (value.online ? " nj-on" : "")}>{value.online ? "Online" : "Offline"}</h2>
       <p>
         Approval · {value.status}
         <br />
@@ -417,6 +417,7 @@ function Work({ online }: { online: boolean }) {
       {active ? (
         <>
           <h2>Current trip</h2>
+          <p className="nj-progress">{active.stops.length} stops · pick up first, then deliver</p>
           <p>Estimated pay · ₹{(Number(active.payPaise) / 100).toFixed(2)}</p>
  {active.status==='assigned'&&active.respondBy&&<>
  <small>Before pickup, check in by {new Date(active.respondBy).toLocaleTimeString()} to keep this trip. Fresh location updates also count.</small>
@@ -424,8 +425,8 @@ function Work({ online }: { online: boolean }) {
  {active.stops.some(s=>s.kind==='dropoff'&&s.ready)&&(active.reported?<p>Customer unavailable report sent for review. If the customer arrives, confirm delivery normally.</p>:active.arrivedAt?<><p>Arrival recorded at {new Date(active.arrivedAt).toLocaleTimeString()}. If no customer arrives, wait 10 minutes and refresh location before reporting.</p>
  <button className="quiet" disabled={task.busy} onClick={()=>run(()=>read(api.POST('/driver/trips/{id}/unavailable',{params:{path:{id:active.id}}})))}>Report unavailable customer</button></>:<button className="quiet" disabled={task.busy} onClick={()=>run(()=>read(api.POST('/driver/trips/{id}/arrive',{params:{path:{id:active.id}}})))}>Mark arrival at customer pin</button>)}
           {active.stops.map((stop) => (
-            <article className="panel stack" key={stop.id}>
-              <small>{stop.kind === "pickup" ? "PICKUP" : "DELIVERY"}</small>
+            <article className={"panel stack nj-stop nj-" + stop.kind} key={stop.id}>
+              <small className="nj-badge">{stop.kind === "pickup" ? "PICKUP" : "DELIVERY"}</small>
               <strong>{stop.label}</strong>
               <small>
                 {stop.lat}, {stop.lng}
@@ -512,7 +513,7 @@ function Work({ online }: { online: boolean }) {
             const seconds = Math.ceil((Date.parse(f.expiresAt) - now) / 1000);
             const params = { path: { id: f.id } };
             return (
-              <article className="panel stack" key={f.id}>
+              <article className="panel stack nj-offer" key={f.id}>
                 <strong>
                   ₹{(Number(f.payPaise) / 100).toFixed(2)} · {f.kind.replace("_", " ")}
                 </strong>
