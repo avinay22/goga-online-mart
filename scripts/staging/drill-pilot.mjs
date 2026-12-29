@@ -32,8 +32,10 @@ listen.listen(0, "127.0.0.1");
 await once(listen, "listening");
 const port = listen.address().port;
 listen.close();
+const arm = process.argv.includes("--arm64");
 const env = {
   ...process.env,
+  ...(arm ? { DOCKER_DEFAULT_PLATFORM: "linux/arm64" } : {}),
   PILOT_RELEASE: id,
   PILOT_BIND: "127.0.0.1",
   PILOT_PORT: String(port),
@@ -213,6 +215,22 @@ function probe(path, authorized = true) {
 try {
   certificate();
   const conf = JSON.parse(compose("config", "--format", "json")).services;
+  if (arm) {
+    // Populate the platform-specific cache even when the host already has amd64 images.
+    const images = new Set([conf.db.image, conf.edge.image, restic]);
+    for (const file of ["Dockerfile.backend", "Dockerfile.web"]) {
+      for (const [, image] of readFileSync(join(root, file), "utf8").matchAll(
+        /^FROM (\S+@sha256:\w+)/gm,
+      ))
+        images.add(image);
+    }
+    for (const image of images)
+      run("pull", "--quiet", "--platform", "linux/arm64", image);
+    assert.match(
+      run("run", "--rm", "--network", "none", restic, "version"),
+      /linux\/arm64/,
+    );
+  }
   validate({ services: conf }, true);
   assert.throws(() => validate({ services: conf }), /private interface/);
   for (const patch of [
@@ -294,6 +312,16 @@ try {
   );
   compose("build", "--quiet", "web");
   compose("up", "-d", "--no-build", "--wait", "--wait-timeout", "180");
+  if (arm) {
+    for (const service of ["db", "backend", "web", "edge"]) {
+      assert.equal(
+        compose("exec", "-T", service, "uname", "-m"),
+        "aarch64",
+        service,
+      );
+    }
+    console.log("PASS ARM64 web, API, database, Caddy and Restic");
+  }
   const source = "nijomart_pilot";
   assert.equal(
     sql(source, "SELECT rolsuper FROM pg_roles WHERE rolname='nijomart'"),

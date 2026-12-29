@@ -150,6 +150,19 @@ describe('payments and unpaid cancel (real Postgres)', () => {
   const waiting = { status: 'pending_payment', payment_status: 'unpaid', available: 8, reserved: 2 };
   const placed = { status: 'placed', payment_status: 'paid', available: 8, reserved: 2 };
 
+  it('rejects a cash override on payment retry and waits for online confirmation', async () => {
+    const o = await placeAndStart();
+    const response = await app.inject({ method: 'POST', url: `/orders/${o.orderId}/pay`,
+      headers: auth(), payload: { paymentMethod: 'COD' } });
+    expect(response.statusCode).toBe(400);
+    const retry = await app.inject({ method: 'POST', url: `/orders/${o.orderId}/reattempt`,
+      headers: auth(), payload: { cod: true } });
+    expect(retry.statusCode).toBe(400);
+    expect(await state()).toMatchObject(waiting);
+    expect((await webhook(captured(o))).json().result).toBe('confirmed');
+    expect(await state()).toMatchObject(placed);
+  });
+
   it('confirms an order only once, however often the gateway repeats itself', async () => {
     const o = await placeAndStart();
     const results = await Promise.all([webhook(captured(o)), webhook(captured(o))]);

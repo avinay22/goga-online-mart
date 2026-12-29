@@ -20,6 +20,19 @@ describe('launch guards', () => {
     expect(() => loadEnv({ ...base, NODE_ENV: 'production' })).toThrow(/real SMS and email provider/);
     expect(() => loadEnv({ ...base, NODE_ENV: 'production', ALLOW_MOCK_MESSAGING: 'true' })).toThrow(/LOCAL_STAGING_AUTH/);
   });
+  it('isolates Cashfree test payments from production, demo auth and real payouts', () => {
+    const sandbox = { ...base, NODE_ENV: 'sandbox', SMS_PROVIDER: 'off', EMAIL_PROVIDER: 'brevo',
+      BREVO_API_KEY: 'dummy', BREVO_SENDER_EMAIL: 'sender@example.invalid',
+      CORS_ORIGIN: 'https://sandbox.nijomart.in', APP_BASE_URL: 'https://sandbox.nijomart.in',
+      PAYMENT_PROVIDER: 'cashfree_sandbox', CASHFREE_CLIENT_ID: 'dummy', CASHFREE_CLIENT_SECRET: 'dummy' };
+    expect(loadEnv(sandbox).PAYMENT_PROVIDER).toBe('cashfree_sandbox');
+    for (const change of [{ CASHFREE_CLIENT_SECRET: '' }, { PAYMENT_PROVIDER: 'mock' },
+      { LOCAL_STAGING_AUTH: 'true' }, { ENABLE_MANUAL_DRIVER_PAYOUTS: 'true' },
+      { APP_BASE_URL: 'https://pilot.nijomart.in' }, { SMS_PROVIDER: 'mock' }]) {
+      expect(() => loadEnv({ ...sandbox, ...change })).toThrow(/sandbox/);
+    }
+  });
+
   it('allows synthetic messages only in the isolated staging configuration', () => {
     expect(loadEnv(staging).LOCAL_STAGING_AUTH).toBe(true);
     expect(() => loadEnv({ ...staging, NODE_ENV: 'production' })).toThrow(/Production cannot enable/);

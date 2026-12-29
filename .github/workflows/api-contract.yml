@@ -21,7 +21,8 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
-      - run: bash -n deploy/pilot/install.sh && bash -n deploy/pilot/host.sh
+      - run: bash -n deploy/pilot/install.sh && bash -n deploy/pilot/host.sh && bash -n deploy/pilot/sandbox.sh
+      - run: node scripts/staging/check-sandbox.mjs
       - run: node scripts/staging/team-api.mjs
       - run: node scripts/staging/drill-pilot.mjs
 
