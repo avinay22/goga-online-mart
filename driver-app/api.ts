@@ -72,7 +72,9 @@ export const deliver = (token: string, id: string, code: string) =>
 export const dashboard=(token:string)=>request<ResponseBody<'getDriverDashboard'>>('/driver/dashboard','GET',token);
 export const history=(token:string,offset:number)=>request<ResponseBody<'getDriverHistory'>>('/driver/history?limit=10&offset='+offset,'GET',token);
 export const tickets=(token:string)=>request<ResponseBody<'getDriverSupport'>>('/driver/support','GET',token);
-export const support=(token:string,message:string)=>request('/driver/support','POST',token,{topic:'other',message});
+export const support=(token:string,message:string,topic:string)=>request('/driver/support','POST',token,{topic,message});
+export const recoveryCode=(phone:string)=>request<ResponseBody<'postAuthRecoveryRequest'>>('/auth/recovery/request','POST',undefined,{phone,scope:'driver'});
+export const resetPassword=(resetToken:string,newPassword:string)=>request('/auth/recovery/reset','POST',undefined,{resetToken,newPassword});
 export const explainPenalty=(token:string,id:string,explanation:string)=>request('/driver/penalties/'+id+'/explain','POST',token,{explanation});
 export const tripAction=(token:string,id:string,action:'check-in'|'arrive'|'unavailable')=>request('/driver/trips/'+id+'/'+action,'POST',token);
 export const verification=(token:string)=>request<ResponseBody<'getDriverVerification'>>('/driver/verification','GET',token);

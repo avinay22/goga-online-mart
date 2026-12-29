@@ -14,6 +14,7 @@ import {
 } from 'react-native';
 import * as Location from 'expo-location';
 import * as api from './api';
+import Recover from './Recover';
 
 function Button({
   title,
@@ -113,6 +114,7 @@ export default function App() {
                 disabled={busy || !valid}
               />
             </View>
+            <Recover />
             <Text style={s.note}>Location stays off until you choose to go online.</Text>
           </>
         )}
@@ -540,6 +542,7 @@ function DriverAccount({token}:{token:string}){
  const [tickets,help]=useState<Awaited<ReturnType<typeof api.tickets>>>([]);
  const [message,write]=useState(''),[error,fail]=useState(''),[busy,lock]=useState(false);
  const [penalty,choose]=useState('');
+ const [topic,pick]=useState('order');
  useEffect(()=>{
  let live=true;fail('');
  async function load(){
@@ -556,7 +559,7 @@ function DriverAccount({token}:{token:string}){
  const p=data?.profile;
  async function submit(){
  lock(true);
- try{if(penalty)await api.explainPenalty(token,penalty,message.trim());else await api.support(token,message.trim());
+ try{if(penalty)await api.explainPenalty(token,penalty,message.trim());else await api.support(token,message.trim(),topic);
  choose('');write('');refresh(x=>x+1)}catch(e){fail(explain(e))}finally{lock(false)}
  }
  return <View style={s.card}>
@@ -569,8 +572,8 @@ function DriverAccount({token}:{token:string}){
  {tab==='Profile'&&review&&<>
  <Text style={s.label}>Review · {review.profile.state}</Text>
  {!!review.profile.note&&<Text style={s.note}>{review.profile.note}</Text>}
- <Text style={s.note}>Demo payout check · {review.payout?.verifiedAt?'Verified':review.payout?.failed?'Failed':review.payout?'Pending':'Not set'}</Text>
- <Text style={s.note}>Use the local Driver desk to submit fictional documents or change your test destination.</Text>
+ <Text style={s.note}>Payout details · {review.payout?.verifiedAt?'Verified':review.payout?.failed?'Failed':review.payout?'Pending':'Not set'}</Text>
+ <Text style={s.note}>Use the web Driver desk to submit documents or change payout details.</Text>
  </>}
  {tab==='Summary'&&p&&data&&<>
  <Text style={s.heading}>{money(data.totals.today)} today · IST</Text>
@@ -608,6 +611,9 @@ function DriverAccount({token}:{token:string}){
  {e.status==='proposed'&&<Button quiet title="Explain this penalty" onPress={()=>{choose(e.id);write('')}}/>}</View>)}</>}
  {(tab==='Help'||!!penalty)&&<>
  <Text style={s.note}>{penalty?'Explanation for '+penalty:'Contact operations'} · 5–{penalty?500:1000} characters. Keep codes and bank details private.</Text>
+ {!penalty&&<View style={{flexDirection:'row',flexWrap:'wrap',gap:8}}>
+ {['order','payment','account','safety','other'].map(t=><Button key={t} quiet={t!==topic} title={t} onPress={()=>pick(t)}/>)}
+ </View>}
  <TextInput style={s.input} multiline accessibilityLabel="Message" value={message} maxLength={penalty?500:1000} onChangeText={write}/>
  <Button title={penalty?'Submit explanation':'Send help request'} disabled={busy||message.trim().length<5} onPress={()=>void submit()}/></>}
  {tab==='Help'&&tickets.map(t=><View key={t.id}><Text style={s.label}>{t.message}</Text><Text style={s.note}>{t.response||'Awaiting reply'}</Text></View>)}
