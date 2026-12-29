@@ -1,5 +1,7 @@
 # Private web pilot
 
+Start with the [NijoMart deployment decisions and Oracle ARM64 checklist](ORACLE_PILOT.md). For payment testing use only the separate sandbox described there.
+
 This is a runbook for a dedicated Ubuntu 24.04 VM. Local drills are evidence for the build and workflows only. Do not invite testers until the hosted checks below pass.
 
 ## Rehearse first

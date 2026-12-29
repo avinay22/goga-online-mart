@@ -15,11 +15,17 @@ const orderBodySchema = z.object({
   deliveryLat: z.number().finite().min(-90).max(90),
   deliveryLng: z.number().finite().min(-180).max(180),
   items: z
-    .array(z.object({ productId: z.string().uuid(), qty: z.number().int().min(1).max(2147483647) }))
+    .array(z.object({ productId: z.string().uuid(), qty: z.number().int().min(1).max(2147483647) }).strict())
     .min(1)
     .max(50),
   slotStart: z.string().datetime({ offset: true }).optional(),
   slotEnd: z.string().datetime({ offset: true }).optional(),
+}).strict();
+
+// Some clients reuse the quote payload. Accept its delivery mode but keep
+// the saved quote authoritative and reject every payment override.
+const checkoutBody = orderBodySchema.extend({
+  mode: z.enum(['window', 'on_demand']).optional(),
 });
 
 export function registerOrderRoutes(
@@ -57,7 +63,7 @@ export function registerOrderRoutes(
 
   app.post('/orders', { preHandler: [requireCustomer] }, async (request, reply) => {
     const key = keySchema.parse(request.headers['idempotency-key']);
-    const body = orderBodySchema.parse(request.body);
+    const { mode: _deliveryMode, ...body } = checkoutBody.parse(request.body);
     const result = await service.placeOrder(request.auth!.userId, key, body);
     return reply.code(result.created ? 201 : 200).send(result.order);
   });

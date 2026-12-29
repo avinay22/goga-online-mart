@@ -230,6 +230,20 @@ describe('place order (real Postgres)', () => {
     expect(await stockOf(p1)).toEqual({ a: 7, r: 3 });
   });
 
+  it('refuses COD and client payment overrides before reserving stock', async () => {
+    const buyer = await user();
+    const productId = await product((await shop()).id);
+    const items = [{ productId, qty: 1 }];
+    const { quoteId } = await quote(buyer.token, items);
+    for (const extra of [{ paymentMethod: 'COD' }, { payment_mode: 'cash' }, { mode: 'COD' }, { cod: true },
+      { paid: true }, { items: [{ productId, qty: 1, paymentMethod: 'cash' }] }]) {
+      expect((await order(buyer.token, quoteId, items, { extra })).statusCode).toBe(400);
+    }
+    expect(await count('orders')).toBe(0);
+    expect(await stockOf(productId)).toEqual({ a: 10, r: 0 });
+    expect((await order(buyer.token, quoteId, items)).statusCode).toBe(201);
+  });
+
   it('reserves three units across six competing checkouts and replays winners exactly once', async () => {
     const p = await product((await shop()).id, { stock: 3 });
     const items = [{ productId: p, qty: 1 }];

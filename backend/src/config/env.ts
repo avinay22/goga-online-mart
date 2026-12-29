@@ -28,7 +28,7 @@ const optionalSecret = z.preprocess(
 const envSchema = z.object({
   PORT: z.coerce.number().int().min(1).max(65535).default(4000),
   HOST: z.string().min(1).default('0.0.0.0'),
-  NODE_ENV: z.enum(['development', 'test', 'staging', 'production']),
+  NODE_ENV: z.enum(['development', 'test', 'staging', 'sandbox', 'production']),
   LOG_LEVEL: z
     .enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'])
     .default('info'),
@@ -91,6 +91,15 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
   const invalid = (message: string): never => {
     throw new Error('Invalid environment configuration: ' + message);
   };
+  if (env.NODE_ENV === 'sandbox') {
+    if (env.PAYMENT_PROVIDER !== 'cashfree_sandbox' || !env.CASHFREE_CLIENT_ID ||
+        !env.CASHFREE_CLIENT_SECRET || env.PAYMENT_WEBHOOK_SECRET || env.LOCAL_STAGING_AUTH ||
+        env.ALLOW_MOCK_MESSAGING || env.ENABLE_MANUAL_DRIVER_PAYOUTS || env.TRUST_PROXY ||
+        env.SMS_PROVIDER !== 'off' || env.EMAIL_PROVIDER !== 'brevo' || env.PUSH_PROVIDER !== 'off' ||
+        env.APP_BASE_URL !== 'https://sandbox.nijomart.in' || env.CORS_ORIGIN !== env.APP_BASE_URL) {
+      invalid('Isolated sandbox requires Cashfree test credentials and the private sandbox origin.');
+    }
+  }
   if (env.ENABLE_MANUAL_DRIVER_PAYOUTS && (!env.PAYOUT_ENCRYPTION_KEY || env.LOCAL_STAGING_AUTH || env.NODE_ENV === 'staging' || env.PAYMENT_PROVIDER !== 'off')) {
     invalid('Manual driver payouts require a dedicated encryption key, PAYMENT_PROVIDER=off and non-staging configuration.');
   }

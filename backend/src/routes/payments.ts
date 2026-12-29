@@ -85,11 +85,16 @@ export function registerPaymentRoutes(
         return {ok:true};
       });
   }
-  app.post('/orders/:id/reattempt',{preHandler:requireCustomer},async req=>
-    deps.service.startReattempt(req.auth!.userId,paramsSchema.parse(req.params).id));
+  // The client cannot select a payment method, provider or amount.
+  const onlineOnly = z.object({}).strict().optional();
+  app.post('/orders/:id/reattempt',{preHandler:requireCustomer},async req=>{
+    onlineOnly.parse(req.body);
+    return deps.service.startReattempt(req.auth!.userId,paramsSchema.parse(req.params).id);
+  });
 
   app.post('/orders/:id/pay', { preHandler: [requireCustomer] }, async (request) => {
     const { id } = paramsSchema.parse(request.params);
+    onlineOnly.parse(request.body);
     return deps.service.startPayment(request.auth!.userId, id);
   });
 

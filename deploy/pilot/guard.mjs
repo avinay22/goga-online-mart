@@ -2,7 +2,7 @@
 import { isIPv4 } from "node:net";
 import { pathToFileURL } from "node:url";
 
-export function validate(config, drill = false) {
+export function validate(config, drill = false, sandbox = false) {
   const fail = (label) => {
     throw Error("Pilot configuration rejected: " + label);
   };
@@ -70,11 +70,33 @@ export function validate(config, drill = false) {
     site.NIJOMART_BRIDGE_IP_SECRET !== api.NIJOMART_BRIDGE_IP_SECRET
   )
     fail("API bridge");
+  for (const [name, service] of Object.entries(config.services)) {
+    if (name === "backend" && sandbox) continue;
+    for (const values of [service.environment, service.build?.args]) {
+      if (
+        Object.keys(values ?? {}).some((k) => /CASHFREE|SANDBOX_CLIENT/.test(k))
+      )
+        fail("payment credential isolation");
+    }
+  }
   if (
-    api.NODE_ENV !== "production" ||
+    sandbox &&
+    (config.name !== "nijomart-sandbox" ||
+      config.volumes?.data?.name !== "nijomart-sandbox_data" ||
+      !db.volumes?.some(
+        (v) => v.source === "data" && v.target === "/var/lib/postgresql/data",
+      ) ||
+      origin !== "https://sandbox.nijomart.in" ||
+      api.PAYMENT_WEBHOOK_SECRET ||
+      !api.CASHFREE_CLIENT_ID ||
+      !api.CASHFREE_CLIENT_SECRET)
+  )
+    fail("separate sandbox");
+  if (
+    api.NODE_ENV !== (sandbox ? "sandbox" : "production") ||
     api.LOCAL_STAGING_AUTH !== "false" ||
     api.ALLOW_MOCK_MESSAGING !== "false" ||
-    api.PAYMENT_PROVIDER !== "off" ||
+    api.PAYMENT_PROVIDER !== (sandbox ? "cashfree_sandbox" : "off") ||
     api.ENABLE_MANUAL_DRIVER_PAYOUTS !== "false" ||
     api.PUSH_PROVIDER !== "off" ||
     api.EMAIL_PROVIDER !== "brevo" ||
@@ -117,6 +139,6 @@ if (
   } catch {
     throw Error("Cannot read Compose configuration");
   }
-  validate(config);
+  validate(config, false, process.argv.includes("--sandbox"));
   console.log("PASS private pilot configuration");
 }

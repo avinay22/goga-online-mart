@@ -1,0 +1,12 @@
+# Only use through deploy/pilot/sandbox.sh with a separate project, host and secrets.
+name: nijomart-sandbox
+services:
+  backend:
+    environment:
+      NODE_ENV: sandbox
+      PAYMENT_PROVIDER: cashfree_sandbox
+      CASHFREE_CLIENT_ID: ${SANDBOX_CLIENT_ID:?Cashfree test ID required}
+      CASHFREE_CLIENT_SECRET: ${SANDBOX_CLIENT_SECRET:?Cashfree test secret required}
+volumes:
+  data:
+    name: nijomart-sandbox_data
