@@ -13,6 +13,7 @@ import { api, read, ApiError } from "@/lib/nijomart/client";
 import { Login, useDevice, useLoad, useAction, form, field, Notice } from "../shared";
 import { DriverPayoutsPanel, OffboardingPanel, PayoutDestinationsPanel } from "./driver-money";
 import "./admin.css";
+import { matches, Search } from "./search";
 import { useLiveLoad } from "../driver/live";
 
 type AdminTab = "overview" | "onboarding" | "recovery" | "phones" | "orders" | "dispatch" | "attempts" | "issues" | "fines" | "refunds" | "shops" | "drivers" | "finance" | "payouts" | "leaving" | "reports" | "support" | "settings" | "audit" | "security";
@@ -186,7 +187,8 @@ function ShopReview({ done }: { done: () => void }) {
   const queue = useLoad("pending", () =>
     read(api.GET("/admin/shops", { params: { query: { status: "pending_verification" } } })),
   );
-  const local = useLocalPage(queue.value?.shops);
+  const [query, setQuery] = useState("");
+  const local = useLocalPage(queue.value?.shops.filter((s) => matches(s, query)));
   const task = useAction();
   const update = () => {
     queue.refresh();
@@ -202,6 +204,8 @@ function ShopReview({ done }: { done: () => void }) {
       </div>
       <Notice text={queue.error || task.error} />
       {queue.value?.shops.length === 0 && <p>No applications waiting.</p>}
+      <Search label="Search applications" value={query} set={(v) => { local.page.move(0); setQuery(v); }} />
+      {!!queue.value?.shops.length && local.total === 0 && <p>No results.</p>}
       <Pager label="Shop reviews" {...local} count={local.rows?.length} disabled={task.busy} />
       {local.rows?.map((s) => {
         const params = { path: { id: s.shopId } };
@@ -618,10 +622,15 @@ function Dispatch() {
 
 function SupportQueue(){
  const {value,error,refresh}=useLoad('support',()=>read(api.GET('/admin/support')));
-  const local = useLocalPage(value);
+  const [query, setQuery] = useState("");
+  const [audience, setAudience] = useState("");
+  const local = useLocalPage(value?.filter((t) => (!audience || t.audience === audience) && matches(t, query)));
  const task=useAction();
  return <section className="panel stack"><div className="line spread"><h2>Customer and driver support</h2><button className="quiet" onClick={refresh}>Refresh queue</button></div>
  <Notice text={error||task.error}/>{value?.length===0&&<p>No unanswered requests.</p>}
+ <Search label="Search requests" value={query} set={(v) => { local.page.move(0); setQuery(v); }} />
+ <label>From<select value={audience} onChange={(e) => { local.page.move(0); setAudience(e.target.value); }}><option value="">Everyone</option><option value="driver">Drivers</option><option value="customer">Customers</option></select></label>
+ {!!value?.length && local.total === 0 && <p>No results.</p>}
  <Pager label="Support requests" {...local} count={local.rows?.length} disabled={task.busy} />
       {local.rows?.map(t=><form className="stack" key={t.id} onSubmit={e=>{
  const response=field(form(e),'response');
