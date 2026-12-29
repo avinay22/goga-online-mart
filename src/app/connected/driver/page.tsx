@@ -7,6 +7,7 @@ import {Dashboard} from "./dashboard";
 import {PayoutDetails,Leaving} from "./money";
 import { useLiveLoad } from "./live";
 import { ForgotPassword } from "./recover";
+import { Steps } from "./steps";
 
 import { useEffect, useState } from "react";
 import { GuidedInput, mobileHint } from "@/components/forms/GuidedInput";
@@ -114,6 +115,18 @@ function Availability() {
   if (!value) return <p>Checking availability…</p>;
   return (
     <>
+      {!(value.status === "approved" && value.emailVerified) && (
+        <>
+          <Steps current={value.emailVerified ? (value.status === "pending" ? 3 : 2) : 1} />
+          <p role="status">
+            {!value.emailVerified
+              ? "Next: verify your email address."
+              : value.status === "pending"
+                ? "Your application is waiting for review. Check that your documents are complete."
+                : "Your account is not approved to deliver (" + value.status + "). Check the review below or contact NijoMart."}
+          </p>
+        </>
+      )}
       <h2 aria-live="polite" className={"nj-status" + (value.online ? " nj-on" : "")}>{value.online ? "Online" : "Offline"}</h2>
       <p>
         Approval · {value.status}
@@ -318,9 +331,7 @@ export default function DriverPreview() {
         <section className="nj-driver-card stack">
           <span className="nj-driver-pill">Driver Desk</span>
           <h1>Deliver with NijoMart</h1>
-      {(user === null || (user && !user.roles.includes("driver"))) && <Activate done={refresh} />}
-      {!user&&<details><summary>New driver · verify phone</summary><p>If this says “Forbidden”, phone sign-up is closed. Ask NijoMart to onboard you, then use your activation code.</p><Login purpose="driver_register"/></details>}
-      {!user&&<VerifyEmail done={refresh}/>}
+      {user === null && <Steps current={0} />}
       {registered&&user&&<p>Check your email for the verification link. Verify below, then sign out and sign in with your driver password.</p>}
       {user&&!user.roles.includes("driver")&&!registered&&<Register done={()=>{setRegistered(true);refresh()}}/>}
       {user === undefined ? (
@@ -369,6 +380,9 @@ export default function DriverPreview() {
         </form>
       )}
       {user === null && <ForgotPassword />}
+      {(user === null || (user && !user.roles.includes("driver"))) && <Activate done={refresh} />}
+      {!user&&<details><summary>New driver · verify phone</summary><p>If this says “Forbidden”, phone sign-up is closed. Ask NijoMart to onboard you, then use your activation code.</p><Login purpose="driver_register"/></details>}
+      {!user && <VerifyEmail done={refresh} />}
         </section>
       </main>
       <footer className="nj-driver-foot">
