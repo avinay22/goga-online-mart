@@ -22,6 +22,12 @@ const orderBodySchema = z.object({
   slotEnd: z.string().datetime({ offset: true }).optional(),
 }).strict();
 
+// Some clients reuse the quote payload. Accept its delivery mode but keep
+// the saved quote authoritative and reject every payment override.
+const checkoutBody = orderBodySchema.extend({
+  mode: z.enum(['window', 'on_demand']).optional(),
+});
+
 export function registerOrderRoutes(
   app: FastifyInstance,
   deps: { pool: Pool; settings: SettingsService; authTokenPepper: string; nowFn: () => number },
@@ -57,7 +63,7 @@ export function registerOrderRoutes(
 
   app.post('/orders', { preHandler: [requireCustomer] }, async (request, reply) => {
     const key = keySchema.parse(request.headers['idempotency-key']);
-    const body = orderBodySchema.parse(request.body);
+    const { mode: _deliveryMode, ...body } = checkoutBody.parse(request.body);
     const result = await service.placeOrder(request.auth!.userId, key, body);
     return reply.code(result.created ? 201 : 200).send(result.order);
   });

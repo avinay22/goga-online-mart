@@ -235,7 +235,7 @@ describe('place order (real Postgres)', () => {
     const productId = await product((await shop()).id);
     const items = [{ productId, qty: 1 }];
     const { quoteId } = await quote(buyer.token, items);
-    for (const extra of [{ paymentMethod: 'COD' }, { payment_mode: 'cash' }, { cod: true },
+    for (const extra of [{ paymentMethod: 'COD' }, { payment_mode: 'cash' }, { mode: 'COD' }, { cod: true },
       { paid: true }, { items: [{ productId, qty: 1, paymentMethod: 'cash' }] }]) {
       expect((await order(buyer.token, quoteId, items, { extra })).statusCode).toBe(400);
     }
