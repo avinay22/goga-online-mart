@@ -245,3 +245,6 @@
 .nj-driver .nj-steps li { border-top: 4px solid #d5dee0; padding-top: 4px; }
 .nj-driver .nj-steps li.done { border-color: #1f8a4c; }
 .nj-driver .nj-steps li[aria-current="step"] { border-color: #f4b942; font-weight: 800; }
+.nj-driver .nj-help textarea { min-height: 110px; width: 100%; }
+.nj-driver .nj-help select { min-height: 44px; }
+.nj-driver .nj-help article { border: 1px solid rgba(11, 74, 87, 0.15); border-radius: 12px; padding: 12px; overflow-wrap: anywhere; }
