@@ -149,6 +149,7 @@ export function Dashboard() {
       )}
       {tab === "Profile" && v && d && (
         <>
+          <div className="panel stack">
           <h2>Vehicle and verification</h2>
           <p>
             {d.vehicle} · {d.registration || "No registration recorded"} · {d.capacity} bag units
@@ -159,10 +160,15 @@ export function Dashboard() {
               {doc.type} · {doc.verifiedAt ? "Verified" : "Under review"}
             </p>
           ))}
+          </div>
           <Profile />
         </>
       )}
-      {tab === "Help" && <Support driver />}
+      {tab === "Help" && (
+        <div className="nj-help">
+          <Support driver />
+        </div>
+      )}
       <button
         className="quiet"
         onClick={() => {

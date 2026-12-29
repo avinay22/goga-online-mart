@@ -170,3 +170,8 @@
   .admin-page .adm-group { display: flex; flex: 0 0 auto; }
   .admin-page .adm-group > span { display: none; }
 }
+
+.admin-page .adm-totals { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; }
+.admin-page .adm-totals > div { display: grid; gap: 2px; border: 1px solid var(--adm-line); border-radius: 12px; padding: 12px; background: #fff; }
+.admin-page .adm-totals strong { font-size: 1.35rem; }
+.admin-page article.panel { border: 1px solid var(--adm-line); border-radius: 14px; overflow-wrap: anywhere; }

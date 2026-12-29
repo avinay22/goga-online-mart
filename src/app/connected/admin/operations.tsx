@@ -1,5 +1,6 @@
 "use client";
 import { Pager, useAdminList, useLocalPage } from "./pagination";
+import { matches, Search } from "./search";
 import { useState } from "react";
 import { api, read, rupees } from "@/lib/nijomart/client";
 import { field, form, Notice, useAction, useLoad } from "../shared";
@@ -21,7 +22,9 @@ export function OrdersPanel() {
       }),
     ),
   );
+  const [query, setQuery] = useState("");
   const rows = list.value?.orders ?? [];
+  const shown = rows.filter((o) => matches(o, query));
   return (
     <section className="panel stack">
       <div className="line spread">
@@ -46,13 +49,15 @@ export function OrdersPanel() {
         </div>
       </div>
       <Notice text={list.error} />
+      <Search label="Search this page of orders" value={query} set={setQuery} />
       <Pager label="Orders" page={list.page} count={list.value ? rows.length : undefined} />
+      {rows.length > 0 && shown.length === 0 && <p>No results on this page.</p>}
       {!list.value ? (
         <p>Loading orders…</p>
       ) : rows.length === 0 ? (
         <p>No orders match this filter.</p>
       ) : (
-        rows.map((o) => (
+        shown.map((o) => (
           <article className="row line spread" key={o.id}>
             <div>
               <h3>Order #{o.order_no}</h3>

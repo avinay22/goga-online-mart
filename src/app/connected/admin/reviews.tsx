@@ -1,4 +1,5 @@
 "use client";
+import { matches, Search } from "./search";
 import Image from "next/image";
 import { useState } from "react";
 import { api, read } from "@/lib/nijomart/client";
@@ -78,6 +79,8 @@ export function DriverReviews() {
   const { value, error, refresh } = useLoad(status + offset, () =>
     read(api.GET("/admin/driver-reviews", { params: { query: { status, limit: 10, offset } } })),
   );
+  const [query, setQuery] = useState("");
+  const shown = value?.filter((d) => matches(d, query));
   return (
     <section className="panel stack">
       <div className="line spread">
@@ -108,8 +111,10 @@ export function DriverReviews() {
       </div>
       <Notice text={error || task.error} />
       {notice && <p role="status">{notice}</p>}
+      <Search label="Search this page of drivers" value={query} set={setQuery} />
       {value?.length === 0 && <p>No {status} applications on this page.</p>}
-      {value?.map((d) => {
+      {!!value?.length && shown?.length === 0 && <p>No results on this page.</p>}
+      {shown?.map((d) => {
         const available: Action[] =
           status === "pending"
             ? d.state === "submitted"
