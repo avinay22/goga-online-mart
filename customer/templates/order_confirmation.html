@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon with context %}
+{% block title %}Order confirmed{% endblock %}
+{% block content %}
+<ol class="steps" aria-label="Progress"><li class="done">Cart</li><li class="done">Checkout</li><li class="done">Payment</li><li class="current">Done</li></ol>
+<section class="card confirm">
+  <div class="confirm-icon">{{ icon('check') }}</div>
+  <h1>Order placed!</h1>
+  <p>Thank you. Your order <strong>{{ order.number }}</strong> is confirmed and the shop has been told.</p>
+  {% if is_mock %}<p class="note note-warn">Mock payment – no real money was charged.</p>{% endif %}
+  <dl class="fee-list narrow">
+    <div><dt>Amount paid</dt><dd>{{ order.total_paise|rupees }}</dd></div>
+    <div><dt>Payment status</dt><dd>Paid</dd></div>
+    <div><dt>Delivering to</dt><dd>{{ order.address.line1 }}, {{ order.address.locality }}</dd></div>
+  </dl>
+  <div class="btn-row">
+    <a class="btn" href="{{ url_for('tracking.page', order_id=order.id) }}">Track my order</a>
+    <a class="btn btn-ghost" href="{{ url_for('orders.detail', order_id=order.id) }}">View order details</a>
+    <a class="btn btn-ghost" href="{{ url_for('products.home') }}">Keep shopping</a>
+  </div>
+</section>
+{% endblock %}

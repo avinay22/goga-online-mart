@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% from "_macros.html" import product_card, icon with context %}
+{% block content %}
+<section class="hero">
+  <div class="hero-text">
+    <p class="eyebrow">{{ icon('pin') }} Delivering in {{ service_area }}</p>
+    <h1>Your local shops, at your doorstep.</h1>
+    <p>Order groceries, medicines, food and more from shops you already know. One cart, many shops.</p>
+    <form class="hero-search" action="{{ url_for('products.listing') }}" method="get">
+      <input type="search" name="q" placeholder="Try “tea”, “momo” or “notebook”" aria-label="Search products">
+      <button class="btn" type="submit">Search</button>
+    </form>
+  </div>
+</section>
+
+<section class="section">
+  <div class="section-head"><h2>Shop by category</h2><a href="{{ url_for('products.listing') }}">See all products</a></div>
+  <div class="category-grid">
+    {% for c in categories %}
+    <a class="category-tile" href="{{ url_for('products.listing', category=c.id) }}">
+      <img src="{{ url_for('static', filename='images/categories/' ~ c.id ~ '.svg') }}" alt="" width="400" height="300" loading="lazy">
+      <span>{{ c.name }}</span>
+    </a>
+    {% endfor %}
+  </div>
+</section>
+
+{% if hot_food %}
+<section class="section">
+  <div class="section-head"><h2>{{ icon('flame') }} Hot food</h2><a href="{{ url_for('products.listing', category='hot_food') }}">More</a></div>
+  <p class="note">Hot food comes from <strong>one shop per order</strong> and is delivered on-demand.</p>
+  <div class="product-grid">{% for p in hot_food %}{{ product_card(p) }}{% endfor %}</div>
+</section>
+{% endif %}
+
+<section class="section">
+  <div class="section-head"><h2>Popular right now</h2><a href="{{ url_for('products.listing') }}">View all</a></div>
+  <div class="product-grid">{% for p in featured %}{{ product_card(p) }}{% endfor %}</div>
+</section>
+
+<section class="section">
+  <div class="section-head"><h2>Shops near you</h2></div>
+  <div class="shop-grid">
+    {% for s in shops %}
+    <a class="shop-card card" href="{{ url_for('products.listing', shop=s.id) }}">
+      <strong>{{ s.name }}</strong>
+      <span class="muted">{{ s.address }}</span>
+      <span class="tiny {{ 'open' if s.is_open else 'closed' }}">{{ 'Open now' if s.is_open else 'Closed' }}</span>
+    </a>
+    {% endfor %}
+  </div>
+</section>
+{% endblock %}

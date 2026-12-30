@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf, icon with context %}
+{% block title %}My profile{% endblock %}
+{% block content %}
+<div class="page-head"><h1>My profile</h1></div>
+<div class="profile-layout">
+  <section class="card">
+    <div class="avatar" aria-hidden="true">{{ (user.name or user.mobile)[:1]|upper }}</div>
+    <form method="post" action="{{ url_for('profile.view') }}">
+      {{ csrf() }}
+      <label for="name">Your name</label>
+      <input id="name" name="name" value="{{ user.name }}" maxlength="60" autocomplete="name" placeholder="Enter your name">
+      {% if error %}<p class="field-error" role="alert">{{ error }}</p>{% endif %}
+      <label for="mobile-ro">Mobile number</label>
+      <input id="mobile-ro" value="+91 {{ user.mobile }}" disabled>
+      <button class="btn" type="submit">Save changes</button>
+    </form>
+  </section>
+  <section class="stack">
+    <a class="card link-card" href="{{ url_for('orders.history') }}">{{ icon('box') }}<span><strong>My orders</strong><span class="muted tiny">{{ order_count }} order(s)</span></span></a>
+    <a class="card link-card" href="{{ url_for('address.listing') }}">{{ icon('pin') }}<span><strong>My addresses</strong><span class="muted tiny">{{ addresses|length }} saved</span></span></a>
+    <a class="card link-card" href="{{ url_for('rewards.view') }}">{{ icon('gift') }}<span><strong>Rewards</strong><span class="muted tiny">Points and free deliveries</span></span></a>
+    <a class="card link-card" href="{{ url_for('feedback.index') }}">{{ icon('star') }}<span><strong>Feedback &amp; help</strong><span class="muted tiny">Rate an order or report an issue</span></span></a>
+    <form method="post" action="{{ url_for('auth.logout') }}">{{ csrf() }}<button class="btn btn-ghost btn-block" type="submit">Log out</button></form>
+  </section>
+</div>
+{% endblock %}

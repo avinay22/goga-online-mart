@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Local shops, delivered{% endblock %} · {{ app_name }}</title>
+  <meta name="description" content="{{ app_name }} connects {{ service_area }} customers with local shops.">
+  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='images/brand/favicon.svg') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+  {% block head %}{% endblock %}
+</head>
+<body>
+{% from "_macros.html" import icon with context %}
+{% if is_mock %}
+  <div class="mock-bar" role="note"><strong>MOCK MODE</strong> – sample shops and fake data. No real money, no real SMS.</div>
+{% endif %}
+
+<header class="site-header">
+  <div class="container header-row">
+    <a class="brand" href="{{ url_for('products.home') }}" aria-label="{{ app_name }} home">
+      <img src="{{ url_for('static', filename='images/brand/logo.svg') }}" alt="" width="34" height="34">
+      <span>{{ app_name }}</span>
+    </a>
+    <form class="header-search" action="{{ url_for('products.listing') }}" method="get" role="search">
+      <input type="search" name="q" value="{{ request.args.get('q', '') }}" placeholder="Search products and shops in {{ service_area }}" aria-label="Search products">
+      <button type="submit" aria-label="Search">{{ icon('search') }}</button>
+    </form>
+    <nav class="header-nav" aria-label="Main">
+      <a class="nav-text" href="{{ url_for('products.listing') }}">Browse</a>
+      <a class="nav-text" href="{{ url_for('orders.history') }}">Orders</a>
+      <a class="nav-text" href="{{ url_for('rewards.view') }}">Rewards</a>
+      {% if current_user %}
+        <a class="nav-user" href="{{ url_for('profile.view') }}">{{ icon('user') }} {{ (current_user.name or 'Account')[:14] }}</a>
+      {% else %}
+        <a class="btn btn-small" href="{{ url_for('auth.login') }}">Log in</a>
+      {% endif %}
+      <a class="cart-link" href="{{ url_for('cart.view') }}" aria-label="Cart, {{ cart_count }} items">
+        {{ icon('cart') }}<span class="cart-badge" {% if not cart_count %}hidden{% endif %}>{{ cart_count }}</span>
+      </a>
+    </nav>
+  </div>
+</header>
+
+<main class="container main">
+  {% with messages = get_flashed_messages(with_categories=true) %}
+    {% if messages %}
+      <div class="flashes" role="status">
+        {% for category, message in messages %}
+          <div class="flash flash-{{ category }}">{{ message }}</div>
+        {% endfor %}
+      </div>
+    {% endif %}
+  {% endwith %}
+  {% block content %}{% endblock %}
+</main>
+
+<footer class="site-footer">
+  <div class="container">
+    <strong>{{ app_name }}</strong> · Local shops of {{ service_area }}, delivered to your door.
+    <span class="muted">Customer app prototype.</span>
+  </div>
+</footer>
+
+<nav class="bottom-nav" aria-label="Quick navigation">
+  <a href="{{ url_for('products.home') }}" class="{{ 'active' if request.endpoint == 'products.home' }}">{{ icon('home') }}<span>Home</span></a>
+  <a href="{{ url_for('products.listing') }}" class="{{ 'active' if request.endpoint in ('products.listing','products.detail') }}">{{ icon('grid') }}<span>Browse</span></a>
+  <a href="{{ url_for('cart.view') }}" class="{{ 'active' if request.endpoint == 'cart.view' }}">{{ icon('cart') }}<span>Cart{% if cart_count %} ({{ cart_count }}){% endif %}</span></a>
+  <a href="{{ url_for('orders.history') }}" class="{{ 'active' if request.endpoint and request.endpoint.startswith(('orders.','tracking.')) }}">{{ icon('box') }}<span>Orders</span></a>
+  <a href="{{ url_for('profile.view') }}" class="{{ 'active' if request.endpoint == 'profile.view' }}">{{ icon('user') }}<span>Profile</span></a>
+</nav>
+
+<script src="{{ url_for('static', filename='js/app.js') }}" defer></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

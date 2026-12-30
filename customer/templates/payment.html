@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf, icon with context %}
+{% block title %}Payment{% endblock %}
+{% block content %}
+<ol class="steps" aria-label="Progress"><li class="done">Cart</li><li class="done">Checkout</li><li class="current">Payment</li><li>Done</li></ol>
+<div class="page-head"><h1>Pay for order {{ order.number }}</h1></div>
+{% if order.status == 'cancelled' %}
+  <div class="empty card"><h2>This order was cancelled</h2><p class="muted">{{ order.cancel_reason or 'It can no longer be paid.' }}</p>
+    <a class="btn" href="{{ url_for('products.home') }}">Back to shopping</a></div>
+{% else %}
+<div class="cart-layout">
+  <div>
+    {% if is_mock %}
+    <div class="dev-box big" role="note"><strong>MOCK PAYMENT – no real money is charged.</strong><br>
+      This screen stands in for the payment gateway (blueprint O6 / B6). Choose how the pretend payment should end.</div>
+    {% endif %}
+    {% if order.payment_status == 'failed' %}<div class="flash flash-error">Your last payment attempt failed. No money was taken. You can try again.</div>{% endif %}
+    <form method="post" action="{{ url_for('checkout.pay', order_id=order.id) }}" class="card" data-once>
+      {{ csrf() }}
+      <h2>Choose payment method</h2>
+      <div class="method-list">
+        {% for key, name, hint in methods %}
+        <label class="method"><input type="radio" name="method" value="{{ key }}" {{ 'checked' if loop.first }}>
+          <span><strong>{{ name }}</strong><span class="muted tiny"> {{ hint }}</span></span></label>
+        {% endfor %}
+      </div>
+      {% if is_mock %}
+        <div class="btn-row">
+          <button class="btn" type="submit" name="result" value="success">Simulate successful payment</button>
+          <button class="btn btn-ghost" type="submit" name="result" value="failure">Simulate failed payment</button>
+        </div>
+      {% else %}
+        <button class="btn btn-block" type="submit">Pay {{ order.total_paise|rupees }} securely</button>
+        <p class="tiny muted">You will be taken to the secure payment gateway page.</p>
+      {% endif %}
+    </form>
+  </div>
+  <aside class="card summary">
+    <h2>Order summary</h2>
+    {% for so in order.shop_orders %}
+      <h3 class="cart-shop-name">{{ so.shop_name }}</h3>
+      <ul class="plain-list">{% for it in so["items"] %}<li><span>{{ it.qty }} × {{ it.name }}</span><strong>{{ it.line_total_paise|rupees }}</strong></li>{% endfor %}</ul>
+    {% endfor %}
+    <dl class="fee-list">
+      <div><dt>Product subtotal</dt><dd>{{ order.subtotal_paise|rupees }}</dd></div>
+      <div><dt>Platform fee</dt><dd>{{ order.platform_fee_paise|rupees }}</dd></div>
+      <div><dt>Delivery fee</dt><dd>{{ order.delivery_fee_paise|rupees }}</dd></div>
+      <div><dt>GST</dt><dd>{{ order.gst_paise|rupees }}</dd></div>
+      <div class="fee-total"><dt>Amount to pay</dt><dd>{{ order.total_paise|rupees }}</dd></div>
+    </dl>
+    <p class="tiny"><strong>Deliver to:</strong> {{ order.address.name }}, {{ order.address.line1 }}, {{ order.address.locality }} – {{ order.address.pincode }}</p>
+    <p class="quote-timer">{{ icon('clock') }} Pay within <strong data-countdown-until="{{ order.pay_by }}" data-expire-disable="form[data-once] button">10:00</strong> or the order cancels automatically.</p>
+  </aside>
+</div>
+{% endif %}
+{% endblock %}

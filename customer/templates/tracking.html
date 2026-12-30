@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% from "_macros.html" import status_badge, icon with context %}
+{% block title %}Track order {{ order.number }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='vendor/leaflet/leaflet.css') }}">{% endblock %}
+{% block content %}
+<nav class="breadcrumb"><a href="{{ url_for('orders.history') }}">My orders</a> › <a href="{{ url_for('orders.detail', order_id=order.id) }}">{{ order.number }}</a> › Tracking</nav>
+<div class="page-head row-between"><div><h1>Track order {{ order.number }}</h1>
+  <p class="muted" id="track-label">{{ status_labels.get(tracking.status, tracking.status) }}</p></div>
+  <span id="track-badge">{{ status_badge(tracking.status) }}</span></div>
+
+<div id="tracker" class="tracker" data-status-url="{{ url_for('tracking.status_json', order_id=order.id) }}"
+     data-finished="{{ 'true' if tracking.status in ('delivered','cancelled') else 'false' }}">
+  {% if tracking.status == 'cancelled' %}
+    <div class="note note-error">This order was cancelled. {{ tracking.cancel_reason or '' }}</div>
+  {% elif tracking.status == 'pending_payment' %}
+    <div class="note note-warn">Waiting for payment. <a href="{{ url_for('checkout.payment', order_id=order.id) }}">Pay now</a></div>
+  {% else %}
+  {% set current = order_flow.index(tracking.status) if tracking.status in order_flow else -1 %}
+  <ol class="timeline">
+    {% for s in order_flow %}
+    <li data-step="{{ loop.index0 }}" class="{{ 'done' if loop.index0 < current else ('current' if loop.index0 == current else '') }}">
+      <span class="dot" aria-hidden="true"></span>
+      <div><strong>{{ status_labels.get(s, s) }}</strong>
+        {% for t in tracking.timeline if t.status == s %}<span class="muted tiny">{{ t.at|pretty_time }}</span>{% endfor %}</div>
+    </li>
+    {% endfor %}
+  </ol>
+  {% endif %}
+</div>
+
+<div class="track-grid">
+  <section class="card" id="driver-card" {% if not tracking.driver %}hidden{% endif %}>
+    <h2>{{ icon('bike') }} Your delivery partner</h2>
+    <p id="driver-name">{{ tracking.driver.name if tracking.driver }}</p>
+    <p class="tiny muted">{{ tracking.driver.vehicle if tracking.driver }}</p>
+  </section>
+  <section class="card otp-card" id="otp-card" {% if not tracking.delivery_otp %}hidden{% endif %}>
+    <h2>Delivery OTP</h2>
+    <p class="otp-big" id="otp-value">{{ tracking.delivery_otp or '' }}</p>
+    <p class="tiny muted">Tell this OTP to the delivery partner only when you receive your order.</p>
+  </section>
+</div>
+
+<section class="card" id="map-card" {% if not tracking.driver_location %}hidden{% endif %}>
+  <h2>Live location</h2>
+  <div id="track-map" class="map" role="img" aria-label="Map showing the delivery partner's location"
+       data-dest-lat="{{ order.address.lat }}" data-dest-lng="{{ order.address.lng }}"
+       data-tiles="{{ config.MAP_TILE_URL }}" data-attribution="{{ config.MAP_ATTRIBUTION }}"
+       {% if tracking.driver_location %}data-lat="{{ tracking.driver_location.lat }}" data-lng="{{ tracking.driver_location.lng }}"{% endif %}></div>
+</section>
+<p class="tiny muted">This page updates by itself. {% if is_mock %}(Mock: the order moves forward every few seconds for demo.){% endif %}</p>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='vendor/leaflet/leaflet.js') }}"></script>
+<script src="{{ url_for('static', filename='js/tracking.js') }}" defer></script>
+{% endblock %}

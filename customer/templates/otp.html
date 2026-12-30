@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf with context %}
+{% block title %}Enter OTP{% endblock %}
+{% block content %}
+<section class="auth-card card">
+  <h1>Enter the OTP</h1>
+  <p class="muted">We sent a 6-digit code to <strong>+91 {{ masked }}</strong>.</p>
+  {% if dev_otp %}
+  <div class="dev-box" role="note"><strong>MOCK / development only:</strong> your OTP is <code>{{ dev_otp }}</code></div>
+  {% endif %}
+  <form method="post" action="{{ url_for('auth.verify') }}" novalidate>
+    {{ csrf() }}
+    <label for="otp">6-digit OTP</label>
+    <input id="otp" name="otp" class="otp-input" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="\d{6}" placeholder="••••••" required autofocus>
+    {% if error %}<p class="field-error" role="alert">{{ error }}</p>{% endif %}
+    <button class="btn btn-block" type="submit">Verify and log in</button>
+  </form>
+  <form method="post" action="{{ url_for('auth.resend') }}" class="resend-form">
+    {{ csrf() }}
+    <button class="btn-link" type="submit" data-cooldown="{{ resend_after }}">Resend OTP</button>
+    <a class="btn-link" href="{{ url_for('auth.login') }}">Change number</a>
+  </form>
+</section>
+{% endblock %}

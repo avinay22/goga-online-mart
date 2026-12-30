@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% from "_macros.html" import status_badge, icon with context %}
+{% block title %}Order {{ order.number }}{% endblock %}
+{% block content %}
+<nav class="breadcrumb"><a href="{{ url_for('orders.history') }}">My orders</a> › {{ order.number }}</nav>
+<div class="page-head row-between"><div><h1>Order {{ order.number }}</h1>
+  <p class="muted">Placed {{ order.created_at|pretty_time }}</p></div>{{ status_badge(order.status) }}</div>
+<div class="cart-layout">
+  <div>
+    {% for so in order.shop_orders %}
+    <section class="card"><h2 class="cart-shop-name">{{ icon('pin') }} {{ so.shop_name }}</h2>
+      <ul class="plain-list">{% for it in so["items"] %}
+        <li><img src="{{ url_for('static', filename=it.image) }}" alt="" width="48" height="36"><span>{{ it.qty }} × {{ it.name }}<br><span class="muted tiny">{{ it.unit_price_paise|rupees }} each</span></span><strong>{{ it.line_total_paise|rupees }}</strong></li>
+      {% endfor %}</ul></section>
+    {% endfor %}
+    <section class="card"><h2>Delivery address</h2>
+      <p><strong>{{ order.address.name }}</strong> · {{ order.address.phone }}<br>{{ order.address.line1 }}{% if order.address.landmark %}, {{ order.address.landmark }}{% endif %}<br>{{ order.address.locality }} – {{ order.address.pincode }}</p></section>
+  </div>
+  <aside class="card summary">
+    <h2>Bill</h2>
+    <dl class="fee-list">
+      <div><dt>Product subtotal</dt><dd>{{ order.subtotal_paise|rupees }}</dd></div>
+      <div><dt>Platform fee</dt><dd>{{ order.platform_fee_paise|rupees }}</dd></div>
+      <div><dt>Delivery fee</dt><dd>{{ order.delivery_fee_paise|rupees }}</dd></div>
+      <div><dt>GST</dt><dd>{{ order.gst_paise|rupees }}</dd></div>
+      <div class="fee-total"><dt>Total</dt><dd>{{ order.total_paise|rupees }}</dd></div>
+    </dl>
+    <p>Payment: <strong>{{ order.payment_status|title }}</strong></p>
+    {% if order.status == 'cancelled' and order.cancel_reason %}<p class="note note-error">{{ order.cancel_reason }}</p>{% endif %}
+    <div class="stack">
+      {% if order.payment_status != 'paid' and order.status != 'cancelled' %}<a class="btn btn-block" href="{{ url_for('checkout.payment', order_id=order.id) }}">Pay now</a>{% endif %}
+      {% if order.payment_status == 'paid' and order.status != 'delivered' %}<a class="btn btn-block" href="{{ url_for('tracking.page', order_id=order.id) }}">Track order</a>{% endif %}
+      {% if order.status == 'delivered' %}<a class="btn btn-block" href="{{ url_for('feedback.give', order_id=order.id) }}">Rate this order</a>{% endif %}
+      {% if order.payment_status == 'paid' or order.status == 'cancelled' %}<a class="btn btn-block btn-ghost" href="{{ url_for('feedback.report', order_id=order.id) }}">Report an issue</a>{% endif %}
+    </div>
+  </aside>
+</div>
+{% endblock %}

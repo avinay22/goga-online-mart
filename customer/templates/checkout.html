@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf, fee_rows, icon with context %}
+{% block title %}Checkout{% endblock %}
+{% block content %}
+<ol class="steps" aria-label="Progress"><li class="done">Cart</li><li class="current">Checkout</li><li>Payment</li><li>Done</li></ol>
+<div class="page-head"><h1>Checkout</h1></div>
+<div class="cart-layout">
+  <div>
+    <section class="card">
+      <div class="section-head"><h2>1. Delivery address</h2>
+        <a href="{{ url_for('address.new', next=url_for('checkout.checkout')) }}">+ Add new address</a></div>
+      {% if not addresses %}
+        <div class="note note-warn">You have no saved address yet. Add one (with a map pin) to see your delivery fee.</div>
+        <a class="btn" href="{{ url_for('address.new', next=url_for('checkout.checkout')) }}">Add delivery address</a>
+      {% else %}
+      <div class="address-list">
+        {% for a in addresses %}
+        <a class="address-option {{ 'selected' if selected and a.id == selected.id }}" href="{{ url_for('checkout.checkout', address=a.id) }}">
+          <strong>{{ icon('pin') }} {{ a.label }}</strong>
+          <span>{{ a.name }} · {{ a.phone }}</span>
+          <span class="muted">{{ a.line1 }}{% if a.landmark %}, {{ a.landmark }}{% endif %}, {{ a.locality }} – {{ a.pincode }}</span>
+        </a>
+        {% endfor %}
+      </div>
+      {% if selected %}<p class="tiny"><a href="{{ url_for('address.edit', address_id=selected.id, next=url_for('checkout.checkout', address=selected.id)) }}">Edit selected address</a></p>{% endif %}
+      {% endif %}
+    </section>
+
+    <section class="card">
+      <h2>2. Your items</h2>
+      {% for shop in cart.shops %}
+        <h3 class="cart-shop-name">{{ shop.shop_name }}</h3>
+        <ul class="plain-list">
+          {% for line in shop.lines %}
+          <li><span>{{ line.qty }} × {{ line.product.name }} <span class="muted tiny">({{ line.product.unit }})</span></span><strong>{{ line.line_total_paise|rupees }}</strong></li>
+          {% endfor %}
+        </ul>
+      {% endfor %}
+      <p class="tiny"><a href="{{ url_for('cart.view') }}">Change items</a></p>
+      <p class="tiny muted">{{ icon('bike') }} Delivery type: <strong>On-demand</strong>{% if cart.has_hot_food %} (required for hot food){% endif %}. Window delivery is not offered yet (time slots pending – blueprint O2).</p>
+    </section>
+  </div>
+
+  <aside class="card summary">
+    <h2>3. Price details</h2>
+    {% if quote %}
+      {{ fee_rows(quote) }}
+      <p class="tiny muted">Distance used: {{ quote.distance_km }} km{% if quote.in_town_core %} · town delivery rate{% endif %}</p>
+      <p class="quote-timer">{{ icon('clock') }} Price valid for <strong data-countdown-seconds="{{ quote.expires_in_seconds }}" data-expire-disable=".js-place-order">10:00</strong></p>
+      <form method="post" action="{{ url_for('checkout.place_order') }}" data-once>
+        {{ csrf() }}
+        <input type="hidden" name="quote_id" value="{{ quote.quote_id }}">
+        <input type="hidden" name="address_id" value="{{ selected.id }}">
+        <input type="hidden" name="idempotency_key" value="{{ idempotency_key }}">
+        <button class="btn btn-block js-place-order" type="submit">Place order · {{ quote.total_paise|rupees }}</button>
+      </form>
+      <p class="tiny muted">You will pay on the next screen.</p>
+    {% elif quote_error %}
+      <div class="note note-error" role="alert"><strong>We cannot show your price yet.</strong><br>{{ quote_error.message }}</div>
+      {% if quote_error.code == 'ADDRESS_OUT_OF_ZONE' %}<a class="btn btn-block" href="{{ url_for('address.new', next=url_for('checkout.checkout')) }}">Use a different address</a>
+      {% else %}<a class="btn btn-block" href="{{ url_for('cart.view') }}">Back to cart</a>{% endif %}
+    {% else %}
+      <p class="muted">Choose a delivery address to see your product subtotal, platform fee, delivery fee, GST and final amount.</p>
+      <dl class="fee-list"><div><dt>Items subtotal</dt><dd>{{ cart.subtotal_paise|rupees }}</dd></div></dl>
+      <button class="btn btn-block" type="button" disabled>Add an address to continue</button>
+    {% endif %}
+  </aside>
+</div>
+{% endblock %}

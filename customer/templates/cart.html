@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf, icon with context %}
+{% block title %}Your cart{% endblock %}
+{% block content %}
+<div class="page-head"><h1>Your cart</h1>
+  <p class="muted">{{ cart.item_count }} item{{ '' if cart.item_count == 1 else 's' }} from {{ cart.shops|length }} shop{{ '' if cart.shops|length == 1 else 's' }}</p></div>
+{% if not cart.lines %}
+  <div class="empty card"><h2>Your cart is empty</h2><p class="muted">Browse the shops and add something you like.</p>
+    <a class="btn" href="{{ url_for('products.listing') }}">Start shopping</a></div>
+{% else %}
+<div class="cart-layout">
+  <div>
+    {% for shop in cart.shops %}
+    <section class="card cart-shop">
+      <h2 class="cart-shop-name">{{ icon('pin') }} {{ shop.shop_name }}</h2>
+      {% for line in shop.lines %}
+      {% set p = line.product %}
+      <div class="cart-line">
+        <img src="{{ url_for('static', filename=p.image) }}" alt="" width="72" height="54" loading="lazy">
+        <div class="cart-line-info">
+          <a href="{{ url_for('products.detail', product_id=p.id) }}"><strong>{{ p.name }}</strong></a>
+          <span class="muted tiny">{{ p.unit }} · {{ p.price_paise|rupees }} each{% if p.is_hot_food %} · <span class="hot-text">Hot food</span>{% endif %}</span>
+          {% if line.problem %}<span class="field-error">{{ line.problem }} – please change the quantity or remove it.</span>{% endif %}
+        </div>
+        <div class="cart-line-qty">
+          <form method="post" action="{{ url_for('cart.update') }}" class="stepper-form">
+            {{ csrf() }}<input type="hidden" name="product_id" value="{{ p.id }}">
+            <button class="step-btn" name="qty" value="{{ line.qty - 1 }}" aria-label="Decrease">−</button>
+            <span class="qty-now" aria-label="Quantity">{{ line.qty }}</span>
+            <button class="step-btn" name="qty" value="{{ line.qty + 1 }}" aria-label="Increase" {{ 'disabled' if line.qty >= max_qty }}>+</button>
+          </form>
+          <strong class="line-total">{{ line.line_total_paise|rupees }}</strong>
+          <form method="post" action="{{ url_for('cart.remove') }}">{{ csrf() }}<input type="hidden" name="product_id" value="{{ p.id }}">
+            <button class="btn-link danger" type="submit">Remove</button></form>
+        </div>
+      </div>
+      {% endfor %}
+    </section>
+    {% endfor %}
+    <form method="post" action="{{ url_for('cart.clear') }}">{{ csrf() }}<button class="btn-link danger" type="submit">Clear cart</button></form>
+  </div>
+
+  <aside class="card summary">
+    <h2>Summary</h2>
+    <dl class="fee-list">
+      <div><dt>Items subtotal</dt><dd>{{ cart.subtotal_paise|rupees }}</dd></div>
+    </dl>
+    <p class="tiny muted">Platform fee, delivery fee and GST are calculated at checkout from your delivery address.</p>
+    {% if cart.has_hot_food %}
+    <p class="note note-warn">{{ icon('flame') }} Your cart has <strong>hot food</strong>, so everything must come from this one shop, delivered on-demand.</p>
+    {% elif cart.shops|length > 1 %}
+    <p class="note">You are ordering from {{ cart.shops|length }} shops. Delivery is arranged for all of them.</p>
+    {% endif %}
+    {% if cart.has_problem %}
+      <button class="btn btn-block" type="button" disabled>Fix items to continue</button>
+    {% else %}
+      <a class="btn btn-block" href="{{ url_for('checkout.checkout') }}">Go to checkout</a>
+    {% endif %}
+    {% if not current_user %}<p class="tiny muted">You will be asked to log in at checkout.</p>{% endif %}
+  </aside>
+</div>
+{% endif %}
+{% endblock %}

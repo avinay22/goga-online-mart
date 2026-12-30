@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf, field_error, icon with context %}
+{% block title %}{{ 'Edit address' if mode == 'edit' else 'Add address' }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='vendor/leaflet/leaflet.css') }}">{% endblock %}
+{% block content %}
+<nav class="breadcrumb"><a href="{{ url_for('address.listing') }}">My addresses</a> › {{ 'Edit' if mode == 'edit' else 'New' }}</nav>
+<div class="page-head"><h1>{{ 'Edit address' if mode == 'edit' else 'Add a delivery address' }}</h1></div>
+{% if errors.form %}<div class="flash flash-error">{{ errors.form }}</div>{% endif %}
+<form method="post" class="address-layout" novalidate
+      action="{{ url_for('address.edit', address_id=address_id) if mode == 'edit' else url_for('address.new') }}">
+  {{ csrf() }}
+  <input type="hidden" name="next" value="{{ next }}">
+  <input type="hidden" id="lat" name="lat" value="{{ values.get('lat', '') }}">
+  <input type="hidden" id="lng" name="lng" value="{{ values.get('lng', '') }}">
+
+  <section class="card">
+    <h2>1. Pin your location</h2>
+    <p class="muted tiny">Tap the map or drag the pin to your door. We check that we deliver there.</p>
+    <div id="pick-map" class="map" role="application" aria-label="Map: choose your delivery location"
+         data-lat="{{ map.lat }}" data-lng="{{ map.lng }}" data-zoom="{{ map.zoom }}"
+         data-tiles="{{ map.tiles }}" data-attribution="{{ map.attribution }}"
+         data-zone-url="{{ url_for('address.check_zone') }}"
+         data-pin-lat="{{ values.get('lat', '') }}" data-pin-lng="{{ values.get('lng', '') }}"></div>
+    <div class="btn-row"><button type="button" class="btn btn-small btn-ghost" id="use-my-location">{{ icon('pin') }} Use my current location</button></div>
+    <p id="zone-status" class="zone-status" role="status">Pin a location to check delivery.</p>
+    <details class="manual-coords"><summary>Enter coordinates manually</summary>
+      <div class="two-col">
+        <div><label for="lat-m">Latitude</label><input id="lat-m" type="text" inputmode="decimal" value="{{ values.get('lat', '') }}"></div>
+        <div><label for="lng-m">Longitude</label><input id="lng-m" type="text" inputmode="decimal" value="{{ values.get('lng', '') }}"></div>
+      </div>
+    </details>
+    {{ field_error(errors, 'location') }}
+  </section>
+
+  <section class="card">
+    <h2>2. Address details</h2>
+    <label for="label">Save as</label>
+    <select id="label" name="label">
+      {% for l in ['Home', 'Work', 'Other'] %}<option {{ 'selected' if values.get('label', 'Home') == l }}>{{ l }}</option>{% endfor %}
+    </select>
+    <label for="name">Receiver's name</label>
+    <input id="name" name="name" value="{{ values.get('name', current_user.name if current_user else '') }}" autocomplete="name" maxlength="60">
+    {{ field_error(errors, 'name') }}
+    <label for="phone">Receiver's mobile</label>
+    <input id="phone" name="phone" type="tel" inputmode="numeric" value="{{ values.get('phone', current_user.mobile if current_user else '') }}" maxlength="14">
+    {{ field_error(errors, 'phone') }}
+    <label for="line1">House / street</label>
+    <input id="line1" name="line1" value="{{ values.get('line1', '') }}" maxlength="120" placeholder="House no., lane, road">
+    {{ field_error(errors, 'line1') }}
+    <label for="landmark">Landmark (optional)</label>
+    <input id="landmark" name="landmark" value="{{ values.get('landmark', '') }}" maxlength="80" placeholder="Near temple, school, etc.">
+    <div class="two-col">
+      <div><label for="locality">Village / town</label>
+        <input id="locality" name="locality" value="{{ values.get('locality', '') }}" maxlength="60">{{ field_error(errors, 'locality') }}</div>
+      <div><label for="pincode">PIN code</label>
+        <input id="pincode" name="pincode" inputmode="numeric" value="{{ values.get('pincode', '') }}" maxlength="6">{{ field_error(errors, 'pincode') }}</div>
+    </div>
+    <label class="check"><input type="checkbox" name="is_default" {{ 'checked' if values.get('is_default') in (True, 'on') }}> Make this my default address</label>
+    <button class="btn btn-block" type="submit">Save address</button>
+  </section>
+</form>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='vendor/leaflet/leaflet.js') }}"></script>
+<script src="{{ url_for('static', filename='js/map.js') }}" defer></script>
+{% endblock %}

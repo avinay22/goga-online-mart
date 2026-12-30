@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf, field_error with context %}
+{% block title %}Report an issue{% endblock %}
+{% block content %}
+<nav class="breadcrumb"><a href="{{ url_for('orders.detail', order_id=order.id) }}">Order {{ order.number }}</a> › Report an issue</nav>
+<div class="page-head"><h1>Report an issue</h1><p class="muted">Order {{ order.number }}. Tell us what went wrong and we will look into it.</p></div>
+<form method="post" class="card narrow-card" action="{{ url_for('feedback.report', order_id=order.id) }}" novalidate>
+  {{ csrf() }}
+  {% if errors.form %}<div class="flash flash-error">{{ errors.form }}</div>{% endif %}
+  <label for="category">What happened?</label>
+  <select id="category" name="category">
+    <option value="">Choose…</option>
+    {% for key, label in categories %}<option value="{{ key }}" {{ 'selected' if values.get('category') == key }}>{{ label }}</option>{% endfor %}
+  </select>
+  {{ field_error(errors, 'category') }}
+  <label for="description">Describe the problem</label>
+  <textarea id="description" name="description" rows="5" maxlength="1000" placeholder="Please give a few details (at least 10 characters)">{{ values.get('description', '') }}</textarea>
+  {{ field_error(errors, 'description') }}
+  <button class="btn btn-block" type="submit">Submit report</button>
+  <p class="tiny muted">Who answers and how fast is still being decided (blueprint O12).</p>
+</form>
+{% endblock %}

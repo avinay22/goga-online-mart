@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf, icon with context %}
+{% block title %}My addresses{% endblock %}
+{% block content %}
+<div class="page-head row-between"><div><h1>My addresses</h1><p class="muted">Where should we deliver?</p></div>
+  <a class="btn" href="{{ url_for('address.new') }}">+ Add address</a></div>
+{% if not addresses %}
+  <div class="empty card"><h2>No saved addresses</h2><p class="muted">Add an address and pin it on the map so delivery is accurate.</p>
+    <a class="btn" href="{{ url_for('address.new') }}">Add your first address</a></div>
+{% else %}
+<div class="address-grid">
+  {% for a in addresses %}
+  <article class="card address-card">
+    <div class="row-between"><strong>{{ icon('pin') }} {{ a.label }}</strong>{% if a.is_default %}<span class="badge badge-accepted">Default</span>{% endif %}</div>
+    <p>{{ a.name }} · {{ a.phone }}<br>{{ a.line1 }}{% if a.landmark %}, {{ a.landmark }}{% endif %}<br>{{ a.locality }} – {{ a.pincode }}</p>
+    <p class="tiny muted">{{ icon('check') }} {{ a.zone_name or 'Inside delivery area' }} · pin {{ '%.5f'|format(a.lat) }}, {{ '%.5f'|format(a.lng) }}</p>
+    <div class="btn-row">
+      <a class="btn btn-small btn-ghost" href="{{ url_for('address.edit', address_id=a.id) }}">Edit</a>
+      {% if not a.is_default %}<form method="post" action="{{ url_for('address.make_default', address_id=a.id) }}">{{ csrf() }}<button class="btn btn-small btn-ghost" type="submit">Make default</button></form>{% endif %}
+      <form method="post" action="{{ url_for('address.delete', address_id=a.id) }}" data-confirm="Delete this address?">{{ csrf() }}<button class="btn-link danger" type="submit">Delete</button></form>
+    </div>
+  </article>
+  {% endfor %}
+</div>
+{% endif %}
+{% endblock %}

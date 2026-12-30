@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% from "_macros.html" import product_card with context %}
+{% block title %}Browse products{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>{% if active_category %}{{ active_category.name }}{% elif args.q %}Results for “{{ args.q }}”{% else %}All products{% endif %}</h1>
+  <p class="muted">{{ result.total }} product{{ '' if result.total == 1 else 's' }} found</p>
+</div>
+<div class="browse-layout">
+  <form class="filters card" method="get" action="{{ url_for('products.listing') }}">
+    <label for="f-q">Search</label>
+    <input id="f-q" type="search" name="q" value="{{ args.q }}" placeholder="Product, shop or category">
+    <label for="f-cat">Category</label>
+    <select id="f-cat" name="category">
+      <option value="">All categories</option>
+      {% for c in categories %}<option value="{{ c.id }}" {{ 'selected' if c.id == args.category }}>{{ c.name }}</option>{% endfor %}
+    </select>
+    <label for="f-shop">Shop</label>
+    <select id="f-shop" name="shop">
+      <option value="">All shops</option>
+      {% for s in shops %}<option value="{{ s.id }}" {{ 'selected' if s.id == args.shop }}>{{ s.name }}</option>{% endfor %}
+    </select>
+    <label for="f-sort">Sort by</label>
+    <select id="f-sort" name="sort">
+      <option value="">Relevance</option>
+      <option value="price_asc" {{ 'selected' if args.sort == 'price_asc' }}>Price: low to high</option>
+      <option value="price_desc" {{ 'selected' if args.sort == 'price_desc' }}>Price: high to low</option>
+      <option value="name" {{ 'selected' if args.sort == 'name' }}>Name A–Z</option>
+    </select>
+    <label class="check"><input type="checkbox" name="stock" value="1" {{ 'checked' if args.stock }}> In stock only</label>
+    <button class="btn btn-block" type="submit">Apply filters</button>
+    <a class="btn-link" href="{{ url_for('products.listing') }}">Clear all</a>
+  </form>
+
+  <div>
+    {% if result["items"] %}
+      <div class="product-grid">{% for p in result["items"] %}{{ product_card(p) }}{% endfor %}</div>
+      {% if result.pages > 1 %}
+      <nav class="pagination" aria-label="Pages">
+        {% if result.page > 1 %}<a class="btn btn-ghost" href="{{ url_for('products.listing', page=result.page-1, **page_args) }}">‹ Previous</a>{% endif %}
+        <span>Page {{ result.page }} of {{ result.pages }}</span>
+        {% if result.page < result.pages %}<a class="btn btn-ghost" href="{{ url_for('products.listing', page=result.page+1, **page_args) }}">Next ›</a>{% endif %}
+      </nav>
+      {% endif %}
+    {% else %}
+      <div class="empty card"><h2>Nothing matched</h2><p class="muted">Try a different word or clear the filters.</p>
+        <a class="btn" href="{{ url_for('products.listing') }}">Show all products</a></div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

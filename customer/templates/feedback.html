@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf, field_error, status_badge with context %}
+{% block title %}Feedback{% endblock %}
+{% block content %}
+{% if order %}
+<nav class="breadcrumb"><a href="{{ url_for('orders.detail', order_id=order.id) }}">Order {{ order.number }}</a> › Feedback</nav>
+<div class="page-head"><h1>How was order {{ order.number }}?</h1></div>
+{% if order.status != 'delivered' %}
+  <div class="empty card"><h2>Not delivered yet</h2><p class="muted">You can rate an order after it is delivered.</p>
+    <a class="btn" href="{{ url_for('orders.detail', order_id=order.id) }}">Back to order</a></div>
+{% else %}
+<form method="post" class="card narrow-card" action="{{ url_for('feedback.give', order_id=order.id) }}" novalidate>
+  {{ csrf() }}
+  {% if errors.form %}<div class="flash flash-error">{{ errors.form }}</div>{% endif %}
+  <fieldset class="stars"><legend>Your rating</legend>
+    {% for n in [5,4,3,2,1] %}
+    <input type="radio" id="star{{ n }}" name="rating" value="{{ n }}" {{ 'checked' if values.get('rating') == n|string }}>
+    <label for="star{{ n }}" title="{{ n }} star{{ '' if n == 1 else 's' }}">★<span class="sr-only">{{ n }} star{{ '' if n == 1 else 's' }}</span></label>
+    {% endfor %}
+  </fieldset>
+  {{ field_error(errors, 'rating') }}
+  <label for="comment">Tell us more (optional)</label>
+  <textarea id="comment" name="comment" rows="4" maxlength="500" placeholder="What went well? What can we improve?">{{ values.get('comment', '') }}</textarea>
+  {{ field_error(errors, 'comment') }}
+  <button class="btn btn-block" type="submit">Send feedback</button>
+</form>
+{% endif %}
+{% else %}
+<div class="page-head"><h1>Feedback &amp; help</h1><p class="muted">Pick an order to rate it, or report a problem.</p></div>
+{% if not orders %}
+  <div class="empty card"><h2>No orders yet</h2><a class="btn" href="{{ url_for('products.listing') }}">Start shopping</a></div>
+{% else %}
+<div class="order-list">
+  {% for o in orders %}
+  <article class="card order-card">
+    <div class="order-card-head"><strong>Order {{ o.number }}</strong>{{ status_badge(o.status) }}</div>
+    <p class="muted tiny">{{ o.created_at|pretty_time }} · {{ o.total_paise|rupees }}</p>
+    <div class="btn-row">
+      {% if o.status == 'delivered' %}<a class="btn btn-small" href="{{ url_for('feedback.give', order_id=o.id) }}">Rate order</a>{% endif %}
+      <a class="btn btn-small btn-ghost" href="{{ url_for('feedback.report', order_id=o.id) }}">Report an issue</a>
+    </div>
+  </article>
+  {% endfor %}
+</div>
+{% endif %}
+{% endif %}
+{% endblock %}

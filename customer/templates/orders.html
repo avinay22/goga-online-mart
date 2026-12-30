@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% from "_macros.html" import status_badge with context %}
+{% block title %}My orders{% endblock %}
+{% block content %}
+<div class="page-head"><h1>My orders</h1></div>
+{% if not orders %}
+  <div class="empty card"><h2>No orders yet</h2><p class="muted">Your orders will appear here.</p><a class="btn" href="{{ url_for('products.listing') }}">Start shopping</a></div>
+{% else %}
+<div class="order-list">
+  {% for o in orders %}
+  <article class="card order-card">
+    <div class="order-card-head">
+      <div><strong>Order {{ o.number }}</strong><span class="muted tiny"> · {{ o.created_at|pretty_time }}</span></div>
+      {{ status_badge(o.status) }}
+    </div>
+    <p class="muted">{% for so in o.shop_orders %}{{ so.shop_name }}{{ ', ' if not loop.last }}{% endfor %} · {{ o["items"]|sum(attribute='qty') }} item(s)</p>
+    <div class="order-card-foot">
+      <strong>{{ o.total_paise|rupees }}</strong>
+      <span class="btn-row">
+        {% if o.payment_status != 'paid' and o.status != 'cancelled' %}<a class="btn btn-small" href="{{ url_for('checkout.payment', order_id=o.id) }}">Pay now</a>{% endif %}
+        {% if o.status not in ('delivered','cancelled','pending_payment') %}<a class="btn btn-small" href="{{ url_for('tracking.page', order_id=o.id) }}">Track</a>{% endif %}
+        <a class="btn btn-small btn-ghost" href="{{ url_for('orders.detail', order_id=o.id) }}">Details</a>
+      </span>
+    </div>
+  </article>
+  {% endfor %}
+</div>
+{% endif %}
+{% endblock %}

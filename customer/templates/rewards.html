@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon with context %}
+{% block title %}Rewards{% endblock %}
+{% block content %}
+<div class="page-head"><h1>{{ icon('gift') }} Rewards</h1></div>
+{% if rewards.is_mock %}<div class="dev-box" role="note"><strong>MOCK values:</strong> real reward rules will come from the backend (blueprint B12). Numbers below are samples only.</div>{% endif %}
+<div class="reward-grid">
+  {% if rewards.points_balance is not none %}
+  <section class="card reward-card"><p class="muted">Points balance</p><p class="reward-big">{{ rewards.points_balance }}</p></section>
+  {% endif %}
+  {% if rewards.free_delivery %}
+  {% set fd = rewards.free_delivery %}
+  <section class="card reward-card">
+    <p class="muted">Free delivery progress</p>
+    <p class="reward-big">{{ fd.orders_counted }} / {{ fd.orders_needed }}</p>
+    <div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="{{ fd.orders_needed }}" aria-valuenow="{{ fd.orders_counted }}">
+      <span style="width: {{ (fd.orders_counted * 100 / fd.orders_needed)|round|int }}%"></span></div>
+    <p class="tiny muted">Free deliveries available: <strong>{{ fd.free_deliveries_available }}</strong></p>
+  </section>
+  {% endif %}
+</div>
+<section class="section"><div class="section-head"><h2>Rewards history</h2></div>
+  {% if rewards.history %}
+  <div class="card"><ul class="plain-list history">
+    {% for h in rewards.history %}<li><span>{{ h.description }}<br><span class="muted tiny">{{ h.at|pretty_time }}</span></span><strong class="plus">+{{ h.points }}</strong></li>{% endfor %}
+  </ul></div>
+  {% else %}
+  <div class="empty card"><p class="muted">No rewards yet. They appear after your orders are delivered.</p><a class="btn" href="{{ url_for('products.listing') }}">Start shopping</a></div>
+  {% endif %}
+</section>
+{% endblock %}
