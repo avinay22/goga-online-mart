@@ -5,9 +5,16 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { forget, isInsideArea, type Pin, type SavedAddress } from "@/components/market/data";
+import { GOGAMUKH_ZONE } from "@/components/market/zone";
 import { safeNext, useAction, useLoad, useMarket } from "@/components/market/state";
 import { Icon, Notice } from "@/components/market/ui";
 import { api, read } from "@/lib/nijomart/client";
+
+/** Configurable tile provider; defaults to OpenStreetMap until a paid tile URL is set. */
+const TILE_URL = process.env.NEXT_PUBLIC_MAP_TILE_URL || "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
+const TILE_ATTRIBUTION =
+  process.env.NEXT_PUBLIC_MAP_TILE_ATTRIBUTION ||
+  '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>';
 
 /** Chariali, the middle of Gogamukh. Only where the map opens, never a saved address. */
 const CHARIALI: Pin = { lat: 27.43508, lng: 94.31567 };
@@ -25,9 +32,17 @@ function PinMap({ start, onMove, back }: { start: Pin; onMove: (p: Pin | null) =
       if (!live || !box.current || map.current) return;
       const m = L.map(box.current, { zoomControl: false, attributionControl: false }).setView([first.current.lat, first.current.lng], 16);
       L.control.attribution({ prefix: false }).addTo(m);
-      L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      L.tileLayer(TILE_URL, {
         maxZoom: 19,
-        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>',
+        attribution: TILE_ATTRIBUTION,
+      }).addTo(m);
+      L.polygon(GOGAMUKH_ZONE, {
+        color: "#0a4854",
+        weight: 2,
+        dashArray: "6 6",
+        fillColor: "#0a4854",
+        fillOpacity: 0.08,
+        interactive: false,
       }).addTo(m);
       m.on("movestart", () => onMove(null));
       m.on("moveend", () => {
@@ -185,7 +200,7 @@ function AddressForm() {
       <PinMap key={edited?.id ?? "new"} start={start} onMove={onMove} back={next} />
       <form className="nj-sheet nj-wrap nj-stack" onSubmit={submit}>
         <h1>Where should we come?</h1>
-        <p className="nj-soft">Move the map until the pin is on your house.</p>
+        <p className="nj-soft">Move the map until the pin is on your house. The dashed line shows our Gogamukh delivery zone.</p>
         {pin && (!current || (area.value === undefined && !area.error)) && <p role="status">Checking delivery area…</p>}
         {current && area.error && <Notice text="We couldn’t check delivery here. Please try again." retry={area.refresh} />}
         {allowed && <p className="nj-good" role="status">Good news, we deliver here.</p>}
