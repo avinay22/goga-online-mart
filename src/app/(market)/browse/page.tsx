@@ -36,7 +36,8 @@ function Browse() {
   }
 
   const pin = place ? { lat: place.lat, lng: place.lng } : undefined;
-  const ask = { pin, aisle: category?.slug, search, sort };
+  const inStock = params.get("stock") === "1";
+  const ask = { inStock, pin, aisle: category?.slug, search, sort };
   const aisles = useLoad("aisles", loadAisles);
   const list = useLoad(ready ? JSON.stringify({ ...ask, count }) : "", () => loadProducts({ ...ask, count }));
   const title = search ? `Results for “${search}”` : (category?.name ?? "Everything on the street");
@@ -76,7 +77,21 @@ function Browse() {
               </button>
             ))}
           </div>
-          <h2>{title}</h2>
+          <div className="nj-chips">
+            <button type="button" className="nj-chip" aria-pressed={inStock}
+              onClick={() => go({ stock: inStock ? undefined : "1" })}>In stock only</button>
+            {(search || category || inStock || sort !== "relevance") && (
+              <button type="button" className="nj-btn-text" onClick={() => {
+                setCount(STEP);
+                router.replace("/browse", { scroll: false });
+              }}>Clear all filters</button>
+            )}
+          </div>
+          <h2 style={{ overflowWrap: "anywhere" }}>{title}</h2>
+          {q && !search && <p role="status">Enter at least two characters to search.</p>}
+          {list.value && <p className="nj-small nj-soft" role="status">
+            Showing {list.value.products.length} {list.value.products.length === 1 ? "product" : "products"}
+          </p>}
           <Notice text={list.error} retry={list.refresh} />
           {list.loading && <CardSkeletons count={8} />}
           {list.value && list.value.products.length > 0 && (
@@ -87,8 +102,8 @@ function Browse() {
             </div>
           )}
           {list.value?.products.length === 0 && (
-            <Empty art={category?.art ?? "gift"} title="Nothing here yet">
-              <p>{search ? "Try a shorter word or another category." : "Shops are adding products. Please look again soon."}</p>
+            <Empty art={category?.art ?? "gift"} title={inStock ? "No matching items in stock" : "Nothing here yet"}>
+              <p>{inStock ? "Turn off the stock filter or try another category." : search ? "Try a shorter word or another category." : "Shops are adding products. Please look again soon."}</p>
               {(search || category) && (
                 <button type="button" className="nj-btn" onClick={() => router.replace("/browse")}>
                   Show everything

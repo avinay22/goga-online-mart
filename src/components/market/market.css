@@ -241,7 +241,12 @@
 .nj-row-art { position: relative; overflow: hidden; }
 .nj-row-art svg { width: 54px; }
 .nj-row-art img { object-fit: cover; }
-.nj-row-text { flex: 1; }
+.nj-row-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.nj-basket .nj-row { flex-wrap: wrap; }
+.nj-basket .nj-row-text { flex-basis: 110px; }
+.nj-basket .nj-stepper { margin-left: auto; }
+.nj-basket .nj-btn, .nj-panel { overflow-wrap: anywhere; }
+.nj-panel .nj-field input[type="file"] { min-width: 0; max-width: 100%; box-sizing: border-box; }
 .nj-row-text b { display: block; line-height: 1.25; }
 .nj-row-text span { font-size: 14px; color: var(--soft); }
 .nj-row-text .nj-bad { color: var(--danger); font-weight: 600; }

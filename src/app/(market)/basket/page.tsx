@@ -61,7 +61,7 @@ export default function BasketPage() {
     return [...groups.values()];
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cartKey, shown]);
-  const good = !!preview.value && !preview.value.issues.length && preview.value.lines.every((l) => l.canOrder);
+  const good = !preview.error && !!preview.value && !preview.value.issues.length && preview.value.lines.every((l) => l.canOrder);
 
   const windows = useLoad(user ? "slots" : "", () => read(api.GET("/delivery/windows")));
   const slots = windows.value?.slots ?? [];
@@ -71,7 +71,7 @@ export default function BasketPage() {
   const slot = daySlots.find((s) => s.slotStart === pickedSlot) ?? daySlots[0];
   const mode = day === NOW ? "on_demand" : "window";
 
-  const quoteKey = good && user && place$ && day ? JSON.stringify([cartKey, place$, mode]) : "";
+  const quoteKey = good && user && place$ && day ? JSON.stringify([user.userId, cartKey, place$, mode]) : "";
   const quote = useLoad<Quote>(quoteKey, () =>
     read(api.POST("/quotes", { body: { items: cart, ...place$!, mode } })),
   );
@@ -104,8 +104,12 @@ export default function BasketPage() {
       }
     });
   }
-  function start() {
-    if (!quote.value || !place) return;
+  function start(now: number) {
+    if (!quote.value || !place || !good || quote.error || !quote.value.load.checkoutAllowed || (mode === "window" && !slot)) return;
+    if (!(Date.parse(quote.value.expiresAt) > now)) {
+      refreshQuote();
+      return;
+    }
     place_({
       key: crypto.randomUUID(),
       body: {
@@ -146,7 +150,7 @@ export default function BasketPage() {
       </>
     );
 
-  const q = quote.value;
+  const q = quote.error ? undefined : quote.value;
   const shopCount = shops.filter((s) => s.id).length;
   return (
     <>
@@ -154,6 +158,12 @@ export default function BasketPage() {
       <main className="nj-main nj-wrap">
         <div className="nj-basket" style={{ paddingTop: 18 }}>
           <div className="nj-stack">
+            <div className="nj-chips">
+              <Link className="nj-btn-text" href="/browse">Continue shopping</Link>
+              {cart.length > 0 && <button type="button" className="nj-btn-text" disabled={order.busy}
+                onClick={() => { if (window.confirm("Remove all items from your basket?")) clearCart(); }}>Clear basket</button>}
+            </div>
+            {preview.loading && <p role="status">Checking stock and prices...</p>}
             <Notice text={preview.error} retry={preview.refresh} />
             {shops.map((shop) => {
               const paint = paintFor(shop.id);
@@ -176,9 +186,8 @@ export default function BasketPage() {
                           <b>{known?.name ?? "This item"}</b>
                           <span>{known?.pricePaise ? money(known.pricePaise * item.qty) : ""}</span>
                           {line?.reason && <span className="nj-bad"> {REASONS[line.reason] ?? "Cannot be ordered now"}</span>}
-                          {line?.reason && (
-                            <button type="button" className="nj-btn-text" onClick={() => setQty(item.productId, 0)}>Remove</button>
-                          )}
+                          <button type="button" className="nj-btn-text" aria-label={"Remove " + (known?.name ?? "item")}
+                            onClick={() => setQty(item.productId, 0)}>Remove</button>
                         </div>
                         <Stepper id={item.productId} name={known?.name ?? "item"} />
                       </div>
@@ -244,7 +253,7 @@ export default function BasketPage() {
               <dl className="nj-bill">
                 <div>
                   <dt>Items{shopCount > 1 ? ` from ${shopCount} shops` : ""}</dt>
-                  <dd>{shown ? money(q?.itemsTotalPaise ?? shown.itemsTotalPaise) : "…"}</dd>
+                  <dd>{preview.value && !preview.error ? money(q?.itemsTotalPaise ?? preview.value.itemsTotalPaise) : "Checking"}</dd>
                 </div>
                 {q && (
                   <>
@@ -266,12 +275,12 @@ export default function BasketPage() {
                   type="button"
                   className="nj-btn"
                   disabled={!q || !q.load.checkoutAllowed || !good || order.busy || (mode === "window" && !slot)}
-                  onClick={start}
+                  onClick={() => start(Date.now())}
                 >
-                  {q ? `Pay ${money(q.totalPayablePaise)} online` : place ? "Pay online" : "Add your address first"}
+                  {q ? `Continue to payment - ${money(q.totalPayablePaise)}` : place ? "Pay online" : "Add your address first"}
                 </button>
                 <p className="nj-soft nj-small" style={{ textAlign: "center" }}>
-                  You can cancel for free until a driver takes your order.
+                  This creates your order. Complete online payment on the next screen.
                 </p>
               </>
             )}

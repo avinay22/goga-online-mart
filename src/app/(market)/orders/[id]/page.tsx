@@ -161,10 +161,15 @@ function Report({ id }: { id: string }) {
   const [open, setOpen] = useState(false);
   const [item, setItem] = useState("");
   const task = useAction();
+  const [sent, setSent] = useState(false);
   const c = claims.value;
   const can = c?.items.filter((i) => i.canClaim) ?? [];
   const chosen = can.find((i) => i.id === item) ?? can[0];
-  if (!c || (!can.length && !c.claims.length)) return null;
+  if (claims.loading) return <p role="status">Checking item reports...</p>;
+  if (claims.error) return <Notice text={claims.error} retry={claims.refresh} />;
+  if (!c) return null;
+  if (!can.length && !c.claims.length && !sent)
+    return <p>Item reporting is unavailable for this order. <Link href="/help">Contact support</Link></p>;
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const data = new FormData(e.currentTarget);
@@ -184,22 +189,28 @@ function Report({ id }: { id: string }) {
         }),
       );
       setOpen(false);
+      setSent(true);
       claims.refresh();
     });
   }
   return (
     <section className="nj-panel nj-stack">
       <h2>Missing or damaged?</h2>
+      {sent && <p className="nj-good" role="status">Report received. You can check its status here.</p>}
       {c.claims.map((x) => (
         <p key={x.id}>
           <b>{c.items.find((i) => i.id === x.itemId)?.name}</b>:{" "}
-          {x.status === "open" ? "we are checking your report" : x.status === "rejected" ? "report not approved" : `approved, ${money(x.amountPaise)} refund`}
+          {x.kind === "missing_item" ? "Missing" : "Damaged"} &middot; {x.quantity} reported
+          <br />
+          {x.status === "open" ? "Under review" : x.status === "rejected" ? "Report not approved" :
+            `${x.status === "resolved" ? "Resolved" : "Approved"} - ${money(x.amountPaise)}`}
+          {x.refundStatus && <span> &middot; Refund: {REFUND_STATUS[x.refundStatus] ?? x.refundStatus.replaceAll("_", " ")}</span>}
         </p>
       ))}
       {can.length > 0 && !open && (
         <>
           <p>{c.reportUntil ? `You can report a problem until ${clock(c.reportUntil)}.` : "Tell us what went wrong."}</p>
-          <button type="button" className="nj-btn nj-btn-line" onClick={() => setOpen(true)}>Report a problem</button>
+          <button type="button" className="nj-btn nj-btn-line" onClick={() => { setSent(false); setOpen(true); }}>Report a problem</button>
         </>
       )}
       {open && chosen && (
@@ -232,7 +243,7 @@ function Report({ id }: { id: string }) {
           </label>
           <Notice text={task.error} />
           <button className="nj-btn" disabled={task.busy}>{task.busy ? "Sending…" : "Send report"}</button>
-          <button type="button" className="nj-btn nj-btn-text" onClick={() => setOpen(false)}>Cancel</button>
+          <button type="button" className="nj-btn nj-btn-text" disabled={task.busy} onClick={() => setOpen(false)}>Cancel</button>
         </form>
       )}
     </section>
@@ -324,6 +335,14 @@ export default function OrderPage() {
             {!load.error && <button type="button" className="nj-btn nj-btn-line" onClick={refresh}>Refresh order</button>}
           </div>
         )}
+        <section className="nj-panel nj-stack" aria-label="Order summary">
+          <h2>{waiting ? "Order created - payment required" : cancelled ? "Order cancelled" :
+            o.paymentStatus === "paid" ? "Payment received" : "Order summary"}</h2>
+          <p>Order {o.number} &middot; {money(o.total)}</p>
+          <p>Online payment: <b>{o.paymentStatus.replaceAll("_", " ")}</b></p>
+          {waiting && o.paymentStatus === "failed" && <p>Your payment failed. Check the status before trying again.</p>}
+          {!waiting && !cancelled && o.paymentStatus === "paid" && <p>No cash is due at delivery.</p>}
+        </section>
         {waiting && <Pay order={o} refresh={refresh} />}
         {o.canShowCode && <Code id={o.id} />}
         {o.delivery === "failed" && <Notice text="The driver could not hand over your order. Our team will contact you." />}
@@ -338,7 +357,7 @@ export default function OrderPage() {
           </ol>
         )}
         {o.delivery === "delivered" && (o.stars === null ? <Rate key={o.id} id={o.id} done={refresh} /> : <p className="nj-good">You gave your driver {o.stars} {o.stars === 1 ? "star" : "stars"}. Thank you.</p>)}
-        {o.delivery === "delivered" && <Report id={o.id} />}
+        {o.delivery === "delivered" && <Report key={o.id} id={o.id} />}
         {o.shops.map((s) => (
           <section className="nj-panel" key={s.id}>
             <h2 style={{ fontSize: 19 }}>{s.name}</h2>
