@@ -40,7 +40,7 @@ function Pay({ order, refresh }: { order: Order; refresh: () => void }) {
       <Notice text={task.error} />
       {mock ? (
         <p className="nj-good">
-          Test payment. No real money. The developer confirms it with: <code>npm run mock:pay -- {order.id}</code>
+          Test payment only. No money will move. Refresh the order to check its status.
         </p>
       ) : (
         <button
@@ -105,6 +105,7 @@ function Code({ id }: { id: string }) {
 
 const LOW_REASONS = ["Late", "Rude", "Parcel damaged", "Hard to reach", "Other"];
 function Rate({ id, done }: { id: string; done: () => void }) {
+  const [comment, setComment] = useState("");
   const [stars, setStars] = useState(0);
   const [tags, setTags] = useState<string[]>([]);
   const task = useAction();
@@ -127,6 +128,14 @@ function Rate({ id, done }: { id: string; done: () => void }) {
           ))}
         </div>
       )}
+      {stars > 0 && (
+        <label className="nj-field">
+          Delivery feedback (optional)
+          <textarea rows={3} maxLength={500} value={comment} disabled={task.busy}
+            onChange={(event) => setComment(event.target.value)} />
+          <small>{comment.length}/500 characters</small>
+        </label>
+      )}
       <Notice text={task.error} />
       {stars > 0 && (
         <button
@@ -135,7 +144,7 @@ function Rate({ id, done }: { id: string; done: () => void }) {
           disabled={task.busy || (stars <= 2 && !tags.length)}
           onClick={() =>
             task.run(async () => {
-              await read(api.POST("/customer/orders/{id}/feedback", { params: { path: { id } }, body: { stars, tags: stars <= 2 ? tags : [], comment: "" } }));
+              await read(api.POST("/customer/orders/{id}/feedback", { params: { path: { id } }, body: { stars, tags: stars <= 2 ? tags : [], comment: comment.trim() } }));
               done();
             })
           }
@@ -237,11 +246,11 @@ export default function OrderPage() {
   const { user } = useMarket();
   const cancel = useAction();
   /* The backend gives a customer's orders as one list, so find this one in it. */
-  const load = useLoad(user ? "order" + id : "", async () => {
+  const load = useLoad(user ? "order:" + user.userId + ":" + id : "", async () => {
     const list = await read(api.GET("/customer/orders", { params: { query: { limit: 50 } } }));
-    return list.find((o) => o.id === id) ?? null;
+    return { order: list.find((o) => o.id === id) ?? null, checkedAt: new Date().toISOString() };
   });
-  const o = load.value;
+  const o = load.value?.order;
   const refresh = load.refresh;
   const live = !!o && !["completed", "cancelled"].includes(o.status);
   const timer = useRef<ReturnType<typeof setInterval>>(undefined);
@@ -305,10 +314,20 @@ export default function OrderPage() {
       </div>
       <div className="nj-wrap nj-narrow nj-section nj-stack" style={{ paddingTop: 20, gap: 20 }}>
         <Notice text={load.error} retry={refresh} />
+        {live && load.value && (
+          <div className="nj-stack">
+            <p className="nj-small nj-soft">
+              {load.error ? "Showing the last known status from " : "Last checked at "}
+              <time dateTime={load.value.checkedAt}>{clock(load.value.checkedAt)}</time>.
+              {!load.error && " Checks every 20 seconds while this page is open."}
+            </p>
+            {!load.error && <button type="button" className="nj-btn nj-btn-line" onClick={refresh}>Refresh order</button>}
+          </div>
+        )}
         {waiting && <Pay order={o} refresh={refresh} />}
         {o.canShowCode && <Code id={o.id} />}
         {o.delivery === "failed" && <Notice text="The driver could not hand over your order. Our team will contact you." />}
-        {!waiting && !cancelled && (
+        {!waiting && !cancelled && o.delivery !== "failed" && (
           <ol className="nj-steps">
             {STEPS.map((title, i) => (
               <li key={title} className={i < done ? "done" : i === done ? "now" : ""} aria-current={i === done ? "step" : undefined}>
@@ -318,7 +337,7 @@ export default function OrderPage() {
             ))}
           </ol>
         )}
-        {o.delivery === "delivered" && (o.stars === null ? <Rate id={o.id} done={refresh} /> : <p className="nj-good">You gave your driver {o.stars} {o.stars === 1 ? "star" : "stars"}. Thank you.</p>)}
+        {o.delivery === "delivered" && (o.stars === null ? <Rate key={o.id} id={o.id} done={refresh} /> : <p className="nj-good">You gave your driver {o.stars} {o.stars === 1 ? "star" : "stars"}. Thank you.</p>)}
         {o.delivery === "delivered" && <Report id={o.id} />}
         {o.shops.map((s) => (
           <section className="nj-panel" key={s.id}>
